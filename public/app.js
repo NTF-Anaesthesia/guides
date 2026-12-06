@@ -98,10 +98,13 @@ addEventListener('pageshow', (e) => { if (e && e.persisted && member) location.r
 
 const form = document.querySelector('form.guide-edit');
 if (form && member) {
-  // Offline (the browser is sure of it): send nothing, say so, keep the text. Runs before the handlers below, so no
-  // save is marked as sent. The text is already kept in this tab by the input handler.
+  // Offline (the browser says so): the first tap sends nothing, says so and keeps the text. Runs before the handlers
+  // below, so no save is marked as sent. The browser can be wrong about being offline, so a second tap is sent anyway.
+  // The text is already kept in this tab by the input handler.
+  addEventListener('online', () => { delete form.dataset.offlineWarned; });
   form.addEventListener('submit', (e) => {
-    if (navigator.onLine !== false) return;
+    if (navigator.onLine !== false || form.dataset.offlineWarned) return;
+    form.dataset.offlineWarned = '1';
     e.preventDefault();
     e.stopImmediatePropagation();
     let msg = form.querySelector('.guide-offline');
@@ -111,7 +114,7 @@ if (form && member) {
       msg.setAttribute('role', 'alert');
       form.prepend(msg);
     }
-    say(msg, 'You are offline, so nothing was sent. Your text is kept in this tab: tap Save again when you are back online.');
+    say(msg, 'You seem to be offline, so nothing was sent. Your text is kept in this tab. Tap Save again to try anyway.');
   });
 
   const box = form.querySelector('textarea[name="body"]');

@@ -70,32 +70,34 @@ export function replaceSection(body, n, replacement) {
   return text.slice(0, s.start) + next + text.slice(s.end);
 }
 
-const firstLine = (s) => s.split(/\r\n?|\n/, 1)[0].trim();
-// How many sections of body start with this heading line.
-const countHeading = (body, line) => listSections(body).filter((x) => firstLine(String(body).slice(x.start, x.end)) === line).length;
+// A heading's key: its rank and its words, as markdown-it reads them. "# Notes", "# Notes #", "#  Notes" and a
+// "Notes" line underlined with === all read as the same heading, so twins spelled differently still count as twins.
+const keyOf = (x) => `${x.depth} ${x.title}`;
+// How many sections of body have this heading key.
+const countHeading = (body, key) => listSections(body).filter((x) => keyOf(x) === key).length;
 
-// Find, in a newer text, the section that has the same heading line as section n of an older text.
+// Find, in a newer text, the section that has the same heading (rank and words) as section n of an older text.
 export function matchSection(oldBody, n, newBody) {
   if (n === 0) return 0;
-  const old = getSection(oldBody, n);
+  const old = listSections(oldBody).find((x) => x.n === n);
   if (!old) return null;
-  const want = firstLine(old.text);
-  const hits = listSections(newBody).filter((x) => firstLine(String(newBody).slice(x.start, x.end)) === want);
+  const want = keyOf(old);
+  const hits = listSections(newBody).filter((x) => keyOf(x) === want);
   return hits.length === 1 ? hits[0].n : null;
 }
 
-// True if section n's heading line appears on no other section of body (section 0, the text above the first heading,
-// is always one of a kind).
+// True if section n's heading (rank and words) appears on no other section of body (section 0, the text above the
+// first heading, is always one of a kind).
 export function headingIsUnique(body, n) {
   if (n === 0) return true;
-  const s = getSection(body, n);
-  return !!s && countHeading(body, firstLine(s.text)) === 1;
+  const s = listSections(body).find((x) => x.n === n);
+  return !!s && countHeading(body, keyOf(s)) === 1;
 }
 
 // The page's headings in order, as (rank, title): two texts with the same outline have the same sections by number.
-const outline = (body) => listSections(body).map((x) => `${x.depth} ${x.title}`).join('\n');
+const outline = (body) => listSections(body).map(keyOf).join('\n');
 
-// Section n of an older text, found in a newer one: by its heading line when that heading is one of a kind in the
+// Section n of an older text, found in a newer one: by its heading (rank and words) when that heading is one of a kind in the
 // older text; when it repeats there (two "Notes"), by number, and only if the whole heading outline is unchanged (the
 // full list, so one twin deleted and another added elsewhere does not pass). Null if it cannot be told.
 export function findSection(oldBody, n, newBody) {

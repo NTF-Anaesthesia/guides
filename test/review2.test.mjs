@@ -25,7 +25,7 @@ const post = (env, path, identity, form) => handle(req(path, { identity, method:
 
 // --- markdown-it advisories (the inputs from GHSA-253c-mchw-3w2r, GHSA-38c4-r59v-3vqw, GHSA-gfr2-rv44-r23c and
 // GHSA-vfgh-jcmw-g37q), each filled to the page cap. Each is timed against a render of harmless text of the same size
-// in the same run (test/timing.mjs), so a slow or busy machine slows both and the ratio holds. Measured on player1,
+// in the same run (test/timing.mjs), so a slow or busy machine slows both and the ratio holds. Measured on the build machine,
 // 7 Dec 2026 (best of 5 after a warm-up; harmless text 1.3 ms): 14.3.3 gives ratios of 2 to 50 (linkify, html) and 17
 // to 20 (reference definitions); 14.1.0 gave 740 to 3300 (linkify, 0.9 to 4.3 s) and 136 to 142 (reference
 // definitions, 0.18 s). The limits (200 and 50) sit near the middle on a log scale, about 3 to 4 times from each side.
