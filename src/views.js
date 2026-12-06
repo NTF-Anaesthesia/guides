@@ -206,7 +206,7 @@ function summaryText(page) {
 
 const LOCKED_DESC = 'Members only: sign in with Google to read this guide.';
 // For a signed-out reader, wherever a sign-in starts: a sign-in is renewed on each visit, so it does not run out.
-const SHARED_NOTE = '<p class="guide-foot guide-shared">On a shared computer, tap Sign out when you finish: you stay signed in on this device until you tap Sign out.</p>';
+const SHARED_NOTE = '<p class="guide-foot guide-shared">On a shared computer, tap Sign out when you finish: you stay signed in on this device until you tap Sign out. Sign out of Google too if you used your own Google account.</p>';
 
 // What a reader below the page's level gets instead of its text.
 // `kept`: a line for a refused Save (nothing was saved, his text is kept in the tab).

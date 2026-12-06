@@ -207,6 +207,15 @@ test('the signed-out padlock and home page say how long a sign-in lasts on a sha
   assert.match(home, /shared computer.*until you tap Sign out/);
   const signedIn = await (await get(env, '/', 'resident')).text();
   assert.doesNotMatch(signedIn, /shared computer/);
+  // Sign out ends only the anantf session; the Google account stays signed in in that browser.
+  const google = 'Sign out of Google too if you used your own Google account.';
+  const count = (html) => html.split(google).length - 1;
+  assert.equal(count(pad), 1);
+  assert.equal(count(home), 1);
+  assert.match(pad, /until you tap Sign out\. Sign out of Google too if you used your own Google account\.<\/p>/);
+  assert.match(home, /until you tap Sign out\. Sign out of Google too if you used your own Google account\.<\/p>/);
+  assert.equal(count(signedIn), 0);
+  assert.doesNotMatch(signedIn, /Sign out of Google/);
 });
 
 // --- Back to the top of a long guide --------------------------------------------------------------------------------
