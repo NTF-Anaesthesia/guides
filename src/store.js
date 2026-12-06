@@ -46,7 +46,8 @@ export async function listRevisions(db, page, limit = 200) {
 // two saves against the same revision exactly one wins. Returns { id } or { conflict: true }.
 export async function saveRevision(db, page, { body, who, note = '', baseRev }) {
   const author = who && who.id != null ? who.id : null;
-  const name = (who && (who.name || who.email)) || 'A member';
+  // The Google name only, never the email (names can be shown to other members; emails are not).
+  const name = (who && who.name) || 'A member';
   const [ins] = await db.batch([
     db.prepare(
       'INSERT INTO revisions (page, body, author, author_name, at, note, base_rev) ' +

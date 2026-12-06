@@ -18,11 +18,15 @@ export function safeHref(href) {
   return !head.includes(':') && !/^%/i.test(s);
 }
 
-export function headingId(text, used) {
-  const base = String(text).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+// A unique id per heading. `counts` remembers, per base, the next number to try, so many headings with the same text
+// cost linear time (restarting at 2 each time was quadratic); the loop still steps past a literal heading like "a-2".
+export function headingId(text, used, counts = new Map()) {
+  const base = String(text).slice(0, 200).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'section';
   let id = base;
-  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  let n = counts.get(base) || 2;
+  while (used.has(id)) id = `${base}-${n++}`;
+  counts.set(base, n);
   used.add(id);
   return id;
 }
@@ -33,11 +37,12 @@ function make() {
   md.validateLink = safeHref;
   md.core.ruler.push('heading_ids', (state) => {
     const used = new Set();
+    const counts = new Map();
     const t = state.tokens;
     let section = 0;
     for (let i = 0; i < t.length; i++) {
       if (t[i].type === 'heading_open' && t[i + 1] && t[i + 1].type === 'inline') {
-        t[i].attrSet('id', headingId(t[i + 1].content, used));
+        t[i].attrSet('id', headingId(t[i + 1].content, used, counts));
         // Top-level headings are the editable sections (numbered as in sections.js).
         if (t[i].level === 0 && t[i].map && t[i + 2] && t[i + 2].type === 'heading_close') {
           section += 1;

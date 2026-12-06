@@ -2,7 +2,7 @@
 // escaped or drawn by render.js; nothing here builds HTML from unescaped input.
 
 import { esc, KIT } from './http.js';
-import { isLocked, memberLevelLabel } from './levels.js';
+import { isLocked, isMember, memberLevelLabel } from './levels.js';
 
 const ICON_LOCK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/>' +
@@ -44,6 +44,21 @@ function signOutUrl(ctx) {
   return `${ctx.idOrigin}/signout?return=${encodeURIComponent(ctx.url)}`;
 }
 
+// Sign out, then straight into sign-in again (to pick another Google account), back to this page.
+function switchAccountUrl(ctx) {
+  return `${ctx.idOrigin}/signout?return=${encodeURIComponent(signInUrl(ctx))}`;
+}
+
+// The share card's address: this page without its query.
+function pageAddress(ctx) {
+  try {
+    const u = new URL(ctx.url);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return `${ctx.origin}/`;
+  }
+}
+
 function bar(ctx, { back = false, backHref = '/', backLabel = 'Guides' } = {}) {
   const lead = back
     ? `<a class="app-bar-btn app-back" href="${esc(backHref)}">${esc(backLabel)}</a>`
@@ -64,12 +79,12 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <title>${esc(full)}</title><meta name="description" content="${esc(desc)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="NTF Anaesthesia">
 <meta property="og:title" content="${esc(full)}"><meta property="og:description" content="${esc(desc)}">
-<meta property="og:url" content="${esc(ctx.origin)}/"><meta property="og:image" content="${esc(ctx.origin)}/og.png">
+<meta property="og:url" content="${esc(pageAddress(ctx))}"><meta property="og:image" content="${esc(ctx.origin)}/og.png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=2"><script src="/app.js?v=2" defer></script>
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=3"><script src="/app.js?v=3" defer></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main" id="main">${body}</main></body></html>`;
 }
@@ -89,7 +104,19 @@ function card(ctx, page, readable, renderInline) {
   return `<li class="app-card guide-card${locked && !readable ? ' is-locked' : ''}">${title}${summary}${extra}</li>`;
 }
 
-export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canRead }) {
+// "Saved." and friends, after a save or a restore; data-slug tells the page script which page's draft is done.
+function noticeHtml(slug, { saved = false, restored = false, unchanged = false }) {
+  const text = saved ? 'Saved.' : restored ? 'Restored. The old version is now the newest one; nothing was lost.' : unchanged ? 'Nothing changed, so nothing was saved.' : '';
+  if (!text) return '';
+  return `<p class="guide-notice" role="status" data-saved="1" data-slug="${esc(slug)}">${esc(text)}</p>`;
+}
+
+// Shown when the sign-in check did not answer and the page is drawn as for a signed-out reader.
+function idDownNote(ctx) {
+  return ctx.idDown ? '<p class="guide-error" role="alert">The sign-in check is not answering just now, so this shows only the open pages. Please try again in a minute.</p>' : '';
+}
+
+export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canRead, saved = false, restored = false, unchanged = false }) {
   const who = ctx.who
     ? `<p class="app-large-sub">Signed in as ${esc(ctx.who.name || ctx.who.email || 'member')}, ${esc(memberLevelLabel(ctx.who))}.</p>`
     : '';
@@ -97,18 +124,19 @@ export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canR
   const list = cards.map((p) => card(ctx, p, canRead(p), renderInline)).join('');
   return layout(ctx, {
     title: 'Guides',
-    body: `<h1 class="app-large-title">Guides</h1>${who}${introHtml}<ul class="guide-cards">${list}</ul>` +
-      (ctx.who ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : ''),
+    body: `<h1 class="app-large-title">Guides</h1>${idDownNote(ctx)}${noticeHtml('home', { saved, restored, unchanged })}${who}${introHtml}` +
+      `<ul class="guide-cards">${list}</ul>` +
+      (isMember(ctx.who) ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : ''),
   });
 }
 
 export function pageView(ctx, { page, rev, renderMarkdown, editable = false, history = false, saved = false, restored = false, unchanged = false }) {
+  // The editor's name only for those who may see the history (members who can read the page); the date for all.
   const meta = rev && rev.at
-    ? `<p class="guide-meta">Last changed ${esc(fmtDate(rev.at))} by ${esc(rev.author_name)}.</p>`
+    ? `<p class="guide-meta">Last changed ${esc(fmtDate(rev.at))}${history && rev.author_name ? ` by ${esc(rev.author_name)}` : ''}.</p>`
     : '';
   const editHref = editable ? `/${page.slug}/edit` : '';
   const text = rev ? renderMarkdown(rev.body, { editHref }) : '<p>No text yet.</p>';
-  const notice = saved ? 'Saved.' : restored ? 'Restored. The old version is now the newest one; nothing was lost.' : unchanged ? 'Nothing changed, so nothing was saved.' : '';
   const actions = [
     editable ? `<a class="app-btn app-btn--outline app-btn--compact" href="${esc(editHref)}">Edit page</a>` : '',
     history ? `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">History</a>` : '',
@@ -116,34 +144,47 @@ export function pageView(ctx, { page, rev, renderMarkdown, editable = false, his
   return layout(ctx, {
     title: page.title,
     back: true,
-    body: `<h1 class="app-large-title">${esc(page.title)}</h1>` +
-      (notice ? `<p class="guide-notice" role="status"${saved || restored ? ' data-saved="1"' : ''}>${esc(notice)}</p>` : '') +
+    description: summaryText(page),
+    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${idDownNote(ctx)}` + noticeHtml(page.slug, { saved, restored, unchanged }) +
       `<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>${meta}` +
       (actions ? `<div class="app-btn-row guide-actions">${actions}</div>` : ''),
   });
 }
 
+// The card summary as plain text for the share card (links reduced to their words). Summaries are shown to everyone.
+function summaryText(page) {
+  return String(page.summary || '').replace(/\[([^\]]{0,200})\]\([^)]{0,500}\)/g, '$1').slice(0, 300);
+}
+
 // What a reader below the page's level gets instead of its text.
 export function lockedView(ctx, { page }) {
   const level = LEVEL_FOR[page.read_level] || LEVEL_FOR.consultant;
+  const who = ctx.who
+    ? `${ctx.who.name ? `${esc(ctx.who.name)} (${esc(ctx.who.email || '')})` : esc(ctx.who.email || 'a Google account')}`
+    : '';
+  const standing = ctx.who && !isMember(ctx.who) ? 'not added as a member yet' : ctx.who ? `added as ${esc(memberLevelLabel(ctx.who))}` : '';
   const body = ctx.who
-    ? `<p class="app-text">This guide is for ${esc(level)}. You are signed in as ` +
-      `${esc(ctx.who.name || ctx.who.email || 'a member')}, ${esc(memberLevelLabel(ctx.who))}.</p>` +
-      `<p class="app-text">${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)}</p>` +
-      `<div class="app-btn-stack"><a class="app-btn app-btn--outline" href="/">All guides</a></div>`
+    ? `<p class="app-text">This guide is for ${esc(level)}. You are signed in as ${who}, ${standing}.</p>` +
+      `<p class="app-text">${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)} ` +
+      'If you were added with another Google account, switch to it.</p>' +
+      `<div class="app-btn-stack"><a class="app-btn app-btn--outline" href="${esc(switchAccountUrl(ctx))}">Use another Google account</a>` +
+      '<a class="app-btn app-btn--plain" href="/">All guides</a></div>'
     : `<p class="app-text">This guide is for ${esc(level)}. Sign in with the Google account you were added with.</p>` +
       `<div class="app-btn-stack"><a class="app-btn app-btn--primary" href="${esc(signInUrl(ctx))}">Sign in with Google</a>` +
       `<a class="app-btn app-btn--plain" href="/">All guides</a></div>`;
   return layout(ctx, {
     title: page.title,
     back: true,
+    description: summaryText(page),
     body: `<div class="app-empty guide-locked"><div class="app-empty-icon">${ICON_LOCK}</div>` +
       `<h1 class="app-empty-title">${esc(page.title)}</h1></div>${body}`,
   });
 }
 
 export function messageView(ctx, title, text, link = null) {
-  const more = link ? `<div class="app-btn-stack"><a class="app-btn app-btn--outline" href="${esc(link.href)}">${esc(link.label)}</a></div>` : '';
+  const more = link
+    ? `<div class="app-btn-stack"><a class="app-btn ${link.primary ? 'app-btn--primary' : 'app-btn--outline'}" href="${esc(link.href)}">${esc(link.label)}</a></div>`
+    : '';
   return layout(ctx, {
     title,
     back: true,
@@ -170,14 +211,18 @@ function toolbar() {
 function sectionLabel(text, section) {
   if (section === null) return 'Whole page';
   if (section === 0) return 'Top of the page';
-  const first = String(text).split(/\r\n?|\n/, 1)[0].replace(/^#+\s*/, '').replace(/\s*#+\s*$/, '');
+  // Cut first, then trim: the trailing-#s pattern is quadratic on a long run of spaces.
+  const first = String(text).slice(0, 200).split(/\r\n?|\n/, 1)[0].replace(/^#+\s*/, '').slice(0, 120)
+    .replace(/\s*#+\s*$/, '').trim();
   return `Section: ${first}`;
 }
 
 // The edit form. `text` goes into the box as typed (escaped); the newline after <textarea> keeps a leading newline.
 function editForm(ctx, { page, text, section, baseRev, note }) {
   const draftKey = `${page.slug}:${section === null ? 'all' : section}`;
-  return `<form method="post" action="/${esc(page.slug)}/edit" class="guide-edit" data-draft="${esc(draftKey)}" data-base="${esc(baseRev ?? '')}">
+  // The section is in the address too, so a refused save (signed out meanwhile) signs in back to this section.
+  const action = `/${page.slug}/edit${section === null ? '' : `?section=${section}`}`;
+  return `<form method="post" action="${esc(action)}" class="guide-edit" data-draft="${esc(draftKey)}" data-base="${esc(baseRev ?? '')}">
 <input type="hidden" name="section" value="${esc(section ?? '')}"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">
 ${toolbar()}
 <label class="app-field"><span class="app-field-label">Text (Markdown: **bold**, ## heading, - list)</span>

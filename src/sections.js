@@ -57,9 +57,14 @@ export function replaceSection(body, n, replacement) {
   const s = getSection(text, n);
   if (!s) return null;
   let next = String(replacement ?? '').replace(/\r\n?/g, '\n');
-  if (s.end < text.length) {
-    const ending = /(\r\n?|\n)(\r\n?|\n)$/.test(s.text) ? '\n\n' : /(\r\n?|\n)$/.test(s.text) ? '\n' : '';
-    if (next !== '' && ending && !next.endsWith(ending)) next = next.replace(/\n*$/, '') + ending;
+  if (s.end < text.length && next !== '') {
+    // An empty old section (text above a page that starts with a heading) gets a blank line before the heading.
+    const ending = s.text === '' || /(\r\n?|\n)(\r\n?|\n)$/.test(s.text) ? '\n\n' : /(\r\n?|\n)$/.test(s.text) ? '\n' : '';
+    if (ending && !next.endsWith(ending)) {
+      let cut = next.length; // trimmed by hand: /\n*$/ is quadratic on a long run of line breaks
+      while (cut > 0 && next[cut - 1] === '\n') cut--;
+      next = next.slice(0, cut) + ending;
+    }
   }
   return text.slice(0, s.start) + next + text.slice(s.end);
 }
