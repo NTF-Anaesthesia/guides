@@ -12,6 +12,11 @@
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: fifth review: deploys only from main and only after the unit tests pass; a `BOT_WRITES` switch for
+  test-member saves (on for now); section saves treat twins spelled differently as twins; a failed Restore says
+  nothing was restored; a locked guide's link gets a preview card with a neutral "Members only" line; a word about
+  signing out on shared computers; "Back to the top" at the end of long guides; a second Save tap goes out when the
+  browser wrongly says it is offline.
 - 7 Dec 2026: fourth review: a locked card's Sign in returns to that guide; a section save on a page with a repeated
   heading goes through when the headings are unchanged; return addresses echo only the section and history page;
   failed saves say nothing was saved and the text is kept; a signed-in page is reloaded on Back after Sign out

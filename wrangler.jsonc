@@ -23,6 +23,9 @@
   ],
   "services": [{ "binding": "ID", "service": "ntf-id" }],
   "vars": {
-    "ID_ORIGIN": "https://id.anantf.com"
+    "ID_ORIGIN": "https://id.anantf.com",
+    // Saves and restores by ntf-id's test-door bots: "on" lets them, "off" refuses them on every page (reading, the
+    // editor and Preview still work, so tools/live-check.mjs passes either way). How to flip it: README "Test saves".
+    "BOT_WRITES": "on"
   }
 }

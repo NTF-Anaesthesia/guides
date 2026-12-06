@@ -43,7 +43,7 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - Timed tests (`test/timing.mjs`): one warm-up, then the fastest of several runs, because a single cold run against a
   fixed limit failed on GitHub's shared runners. The renderer inputs are timed against harmless text of the same size
   in the same run (a ratio: 200 for linkify and html inputs, 50 for reference definitions); markdown-it 14.1.0 gave
-  740 to 3300 and 136 to 142, 14.3.3 gives 2 to 50 and 17 to 20 (player1, 7 Dec 2026). An 800 ms ceiling backs them up (7 Dec 2026, round 4: under the live 1 s CPU cap, so a
+  740 to 3300 and 136 to 142, 14.3.3 gives 2 to 50 and 17 to 20 (the build machine, 7 Dec 2026). An 800 ms ceiling backs them up (7 Dec 2026, round 4: under the live 1 s CPU cap, so a
   slowdown that hits every input alike, which a ratio cannot see, still fails the tests).
 - HTML answers carry `Content-Encoding: gzip` when the browser accepts it (`gzipped()` in `src/http.js`): the runtime
   compresses as it sends. `no-transform` stays (it keeps Cloudflare's beacon out) and would otherwise stop all

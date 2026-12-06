@@ -111,7 +111,7 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=5"><script src="/app.js?v=6" defer></script>
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=6"><script src="/app.js?v=7" defer></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main" id="main">${body}</main></body></html>`;
 }
@@ -169,7 +169,8 @@ export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canR
     title: 'Guides',
     body: `<h1 class="app-large-title">Guides</h1>${idDownNote(ctx)}${noticeHtml('home', { saved, restored, unchanged })}${who}${introHtml}` +
       `<ul class="guide-cards">${list}</ul>` +
-      (isMember(ctx.who) ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : ''),
+      (isMember(ctx.who) ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : '') +
+      (ctx.who || ctx.idFailed ? '' : SHARED_NOTE),
   });
 }
 
@@ -181,6 +182,9 @@ export function pageView(ctx, { page, rev, renderMarkdown, editable = false, his
   const editHref = editable ? `/${page.slug}/edit` : '';
   const toc = [];
   const text = rev ? renderMarkdown(rev.body, { editHref, toc }) : '<p>No text yet.</p>';
+  const contents = contentsHtml(toc);
+  // A long guide (one with a contents list) ends with a way back up to the bar (Sign out) and the contents. "#" is the top of the page.
+  const top = contents ? '<p class="guide-top"><a href="#">Back to the top</a></p>' : '';
   const actions = [
     editable ? `<a class="app-btn app-btn--outline app-btn--compact" href="${esc(editHref)}">Edit page</a>` : '',
     history ? `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">History</a>` : '',
@@ -189,8 +193,8 @@ export function pageView(ctx, { page, rev, renderMarkdown, editable = false, his
     title: page.title,
     back: true,
     description: summaryText(page),
-    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${idDownNote(ctx)}` + noticeHtml(page.slug, { saved, restored, unchanged }) + contentsHtml(toc) +
-      `<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>${meta}` +
+    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${idDownNote(ctx)}` + noticeHtml(page.slug, { saved, restored, unchanged }) + contents +
+      `<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>${top}${meta}` +
       (actions ? `<div class="app-btn-row guide-actions">${actions}</div>` : ''),
   });
 }
@@ -199,6 +203,10 @@ export function pageView(ctx, { page, rev, renderMarkdown, editable = false, his
 function summaryText(page) {
   return String(page.summary || '').replace(/\[([^\]]{0,200})\]\([^)]{0,500}\)/g, '$1').slice(0, 300);
 }
+
+const LOCKED_DESC = 'Members only: sign in with Google to read this guide.';
+// For a signed-out reader, wherever a sign-in starts: a sign-in is renewed on each visit, so it does not run out.
+const SHARED_NOTE = '<p class="guide-foot guide-shared">On a shared computer, tap Sign out when you finish: you stay signed in on this device until you tap Sign out.</p>';
 
 // What a reader below the page's level gets instead of its text.
 // `kept`: a line for a refused Save (nothing was saved, his text is kept in the tab).
@@ -216,11 +224,12 @@ export function lockedView(ctx, { page, kept = '' }) {
       '<a class="app-btn app-btn--plain" href="/">All guides</a></div>'
     : `<p class="app-text">This guide is for ${esc(level)}. Sign in with the Google account you were added with.</p>` +
       `<div class="app-btn-stack"><a class="app-btn app-btn--primary" href="${esc(signInUrl(ctx))}">Sign in with Google</a>` +
-      `<a class="app-btn app-btn--plain" href="/">All guides</a></div>`;
+      `<a class="app-btn app-btn--plain" href="/">All guides</a></div>${SHARED_NOTE}`;
   return layout(ctx, {
     title: page.title,
     back: true,
-    description: summaryText(page),
+    // Neutral words for a link preview of a locked guide: nothing from the page or its card.
+    description: LOCKED_DESC,
     body: `<div class="app-empty guide-locked"><div class="app-empty-icon">${ICON_LOCK}</div>` +
       `<h1 class="app-empty-title">${esc(page.title)}</h1></div>${kept ? `<p class="guide-error" role="alert">${esc(kept)}</p>` : ''}${body}`,
   });

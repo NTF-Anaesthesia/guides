@@ -99,7 +99,7 @@ async function answer(request, env) {
     const p = r.match(url.pathname);
     if (!p) continue;
     pathKnown = true;
-    if (r.method === method) { found = r; params = p; break; }
+    if (r.method === method) { found = r; params = p; ctx.route = r.name; break; }
   }
   if (!pathKnown) return html(messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
   if (!found) {
@@ -129,8 +129,26 @@ function idDownView(ctx) {
   return html(messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
 }
 
-// After a refused or failed Save (or Restore): say that nothing changed and where his text is.
-const keptNote = (ctx) => (ctx.request.method === 'POST' ? ' Nothing was saved. Your text is kept in this tab; go Back to get it.' : '');
+// After a refused or failed Save: say that nothing changed and where his text is. After a Restore: only that nothing
+// was restored (there is no text of his to keep).
+function keptNote(ctx) {
+  if (ctx.request.method !== 'POST') return '';
+  const path = new URL(ctx.url).pathname;
+  if (/^\/[a-z0-9-]+\/edit$/.test(path)) return ' Nothing was saved. Your text is kept in this tab; go Back to get it.';
+  if (/\/restore$/.test(path)) return ' Nothing was restored.';
+  return '';
+}
+
+// Saves and restores by the test door's bots (ntf-id marks them `bot: true`): allowed only while BOT_WRITES is "on" in
+// wrangler.jsonc. Reading, the editor and Preview stay open to bots either way (the live check needs them).
+const botBlocked = (ctx, env) => !!(ctx.who && ctx.who.bot) && String(env.BOT_WRITES || '').trim().toLowerCase() !== 'on';
+
+// Link-preview fetchers (WhatsApp, Telegram, Facebook, iMessage, Slack, Discord, LinkedIn, X, Teams). They get the
+// padlock page with 200 instead of 403 so the chat shows a card; the body is the same padlock, still private and
+// noindex, so a made-up user agent gains nothing.
+const PREVIEW_BOT = /facebookexternalhit|facebookcatalog|WhatsApp\/|TelegramBot|Twitterbot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|redditbot|Applebot/i;
+const previewBot = (ctx) => ctx.request.method !== 'POST' && !hasSessionCookie(ctx.request.headers.get('Cookie'))
+  && PREVIEW_BOT.test(ctx.request.headers.get('User-Agent') || '');
 // Back to the edit page of a failed Save (the form's own address, which carries the section).
 function editLink(ctx) {
   if (ctx.request.method !== 'POST') return null;
@@ -170,7 +188,8 @@ async function readablePage(ctx, env, slug) {
   if (!canRead(ctx.who, meta)) {
     // Signed in, but the check failed: we cannot tell whether this reader may see it, so ask to try again.
     if (ctx.idDown) return { res: idDownView(ctx) };
-    return { res: reply(ctx, lockedView(ctx, { page: meta, kept: keptNote(ctx).trim() }), { status: 403 }) };
+    const status = !ctx.who && ctx.route === 'page' && previewBot(ctx) ? 200 : 403;
+    return { res: reply(ctx, lockedView(ctx, { page: meta, kept: keptNote(ctx).trim() }), { status, private: true }) };
   }
   return { meta };
 }
@@ -291,6 +310,7 @@ async function save(ctx, env, { slug }) {
   if (form.get('action') === 'preview') {
     return reply(ctx, editView(ctx, { ...form0, preview: renderMarkdown(text) }));
   }
+  if (botBlocked(ctx, env)) return notAllowed(ctx, meta, 'Test members cannot save on this site just now (test saves are switched off).');
   if (section === null && text.trim() === '') {
     return reply(ctx, editView(ctx, { ...form0, error: 'The box is empty, so nothing was saved. To bring back an older version, use History.' }), { status: 400 });
   }
@@ -410,6 +430,7 @@ async function restoreAsk(ctx, env, { slug, rev: id }) {
 async function restore(ctx, env, { slug, rev: id }) {
   const { meta, form, res } = await changeGuard(ctx, env, slug);
   if (res) return res;
+  if (botBlocked(ctx, env)) return notAllowed(ctx, meta, 'Test members cannot restore on this site just now (test saves are switched off).');
   const rev = await getRevision(env.DB, meta, id);
   if (!rev) return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.'), { status: 404 });
   if (rev.id === meta.current_rev) return redirect(pageUrl(ctx, meta, '?unchanged=1'), 303);
