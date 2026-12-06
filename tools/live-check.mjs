@@ -30,6 +30,16 @@ for (const who of Object.keys(RANK)) {
   const expectLocked = Object.values(PAGES).filter((r) => r > RANK[who]).length;
   ok(home.status === 200 && locked === expectLocked, `${who}: home 200, ${locked} locked cards (want ${expectLocked})`);
   ok(/script-src 'self'/.test(home.headers.get('Content-Security-Policy') || ''), `${who}: home has the CSP`);
+  if (who === 'signedout') {
+    // Each locked card's "Sign in with Google" comes back to that guide, not to the home page.
+    for (const [slug, need] of Object.entries(PAGES)) {
+      if (need < 0) continue;
+      const card = homeText.slice(homeText.indexOf(`href="/${slug}"`));
+      const m = card.match(/href="(https:\/\/id\.anantf\.com\/signin\?return=[^"]+)"/);
+      const back = m ? new URL(m[1].replace(/&amp;/g, '&')).searchParams.get('return') : '';
+      ok(back === `${base}/${slug}`, `signedout: /${slug} card signs in back to ${back}`);
+    }
+  }
   for (const [slug, need] of Object.entries(PAGES)) {
     const r = await fetch(`${base}/${slug}`, { headers, redirect: 'manual' });
     const text = await r.text();
