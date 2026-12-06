@@ -40,14 +40,14 @@ test('two sections with the same heading and text, the other person deleted one:
   }
 });
 
-test('a heading that repeats in the version he opened gives the conflict screen, even if only another section changed', async () => {
-  // Both twins still there, the other person changed section A only. The heading repeats in the version he opened,
-  // so which twin is his cannot be told from the heading: the save gives the conflict screen rather than guess.
+test('a heading that repeats in the version he opened: the save goes through when only another section changed', async () => {
+  // Round 4: both twins still there and the heading outline unchanged, so section 3 is still section 3.
   const env = testEnv();
   const base = setBody(env, '# A\n\na\n\n# Notes\n\nTBC\n\n# Notes\n\nTBC\n');
   setBody(env, '# A\n\na changed\n\n# Notes\n\nTBC\n\n# Notes\n\nTBC\n');
   const res = await saveSection(env, base, 3, '# Notes\n\nZZMINE\n');
-  assert.equal(res.status, 409);
+  assert.equal(res.status, 303);
+  assert.equal((await current(env)).body, '# A\n\na changed\n\n# Notes\n\nTBC\n\n# Notes\n\nZZMINE\n');
 });
 
 test('his section moved, unchanged, elsewhere on the page: the save lands in it', async () => {
@@ -120,9 +120,10 @@ test('"Saved." is not carried into the sign-in, sign-out or switch-account retur
       for (const l of links) assert.ok(!/[?&](saved|restored|unchanged)=/.test(l), `${who} ${path}: ${l}`);
     }
   }
-  // Other query words stay.
-  const html = await (await get(env, '/resident?saved=1&x=2', 'signedout')).text();
-  assert.ok(html.includes(encodeURIComponent('https://guides.anantf.com/resident?x=2')));
+  // Round 4: only the query words the site reads stay (here: section); anything else is dropped.
+  const html = await (await get(env, '/resident/edit?saved=1&x=2&section=3', 'signedout')).text();
+  assert.ok(html.includes(encodeURIComponent('https://guides.anantf.com/resident/edit?section=3')));
+  assert.ok(!html.includes('x%3D2'));
 });
 
 test('"Saved." shows only to someone signed in (a save needs a member)', async () => {
@@ -179,7 +180,7 @@ test('history shows 100 versions at a time with a link to older ones', async () 
   const ids = [];
   for (let i = 0; i < 205; i++) ids.push(setBody(env, `# Page\n\nversion ${i}\n`));
   const first = await (await get(env, '/resident/history', 'resident')).text();
-  const rows = (h) => [...h.matchAll(/href="\/resident\/rev\/(\d+)"/g)].map((m) => Number(m[1]));
+  const rows = (h) => [...h.matchAll(/href="\/resident\/rev\/(\d+)(?:\?before=\d+)?"/g)].map((m) => Number(m[1]));
   const one = rows(first);
   assert.equal(one.length, 100);
   assert.equal(one[0], ids.at(-1));

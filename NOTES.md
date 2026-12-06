@@ -30,9 +30,11 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   it back" until he types or leaves the page (the copy is kept in the page, not in storage). Tested in
   `test/script.test.mjs` (the script in a small fake browser).
 - Two saves on different sections of a page: if the section he edited is unchanged in the newer version, his section
-  goes onto it (`untouchedSection` in `src/app.js`); the same section changed, a whole-page edit, or a heading line that
-  repeats in the version he opened (two "Notes" sections: which one is his cannot be told), is a conflict. Nothing is
-  written that he was not shown in his own section.
+  goes onto it (`untouchedSection` in `src/app.js`); the same section changed or a whole-page edit is a conflict. A
+  heading line that repeats in the version he opened (two "Notes" sections) is found by number, and only while the
+  page's whole heading outline (rank and title of every heading) is unchanged (`findSection` in `src/sections.js`);
+  otherwise it is a conflict whose message says the heading appears more than once. Nothing is written that he was
+  not shown in his own section.
 - Saves and Cancel land at the section's heading (`sectionAnchor`); the "Saved." query is taken out of the address by
   the page script. Long guides (three or more main headings) get a folded contents list from the same render.
 - markdown-it is 14.3.3 (fixes the linkify and reference-definition slow paths, GHSA-253c-mchw-3w2r,
@@ -41,9 +43,21 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - Timed tests (`test/timing.mjs`): one warm-up, then the fastest of several runs, because a single cold run against a
   fixed limit failed on GitHub's shared runners. The renderer inputs are timed against harmless text of the same size
   in the same run (a ratio: 200 for linkify and html inputs, 50 for reference definitions); markdown-it 14.1.0 gave
-  740 to 3300 and 136 to 142, 14.3.3 gives 2 to 50 and 17 to 20 (player1, 7 Dec 2026). A 2 s ceiling backs them up.
+  740 to 3300 and 136 to 142, 14.3.3 gives 2 to 50 and 17 to 20 (player1, 7 Dec 2026). An 800 ms ceiling backs them up (7 Dec 2026, round 4: under the live 1 s CPU cap, so a
+  slowdown that hits every input alike, which a ratio cannot see, still fails the tests).
 - HTML answers carry `Content-Encoding: gzip` when the browser accepts it (`gzipped()` in `src/http.js`): the runtime
   compresses as it sends. `no-transform` stays (it keeps Cloudflare's beacon out) and would otherwise stop all
   compression. `Vary` is `Cookie, Accept-Encoding` on open pages, `Accept-Encoding` elsewhere.
 - "Saved.", "Restored." and "Nothing changed" show only to someone signed in and are left out of the sign-in and
   sign-out return addresses. History pages hold 100 versions (`?before=<id>` for older ones).
+- Return addresses to id.anantf.com (`backUrl` in `src/views.js`) keep only the query words the site reads (`section`,
+  `before`) and only as numbers (7 Dec 2026, round 4): pages are compressed, and outsider-chosen text echoed beside
+  guide text in a compressed page is the shape of the BREACH attack. Locked home cards sign in back to their own guide.
+- Failed or refused Saves (padlock, 403, 413, 500, 503 on a POST) say "Nothing was saved. Your text is kept in this
+  tab" and link back to the editor; the 503 page (sign-in check failed) has no Sign in link in the bar. An answer from
+  ntf-id that is not `{ who, setCookie }` counts as a failed check, never as signed out; a renewed cookie that
+  `Headers` refuses is skipped.
+- Page script: a signed-in page restored from the back/forward cache (Safari keeps even no-store pages) is reloaded,
+  so nothing shows after Sign out without a server check; Save while the browser says it is offline sends nothing and
+  says the text is kept (a dead Wi-Fi that still claims online ends on the browser's own error page; the text is kept
+  either way). No service-worker fetch handler: it would store pages on the device.

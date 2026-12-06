@@ -36,21 +36,32 @@ export function fmtDateTime(ms) {
   }).format(new Date(ms));
 }
 
-// This page's address as a way back from id.anantf.com, without the one-time notices ("Saved." and friends), which
-// would otherwise come back after signing in or out.
-const NOTICE_KEYS = ['saved', 'restored', 'unchanged'];
-function backUrl(ctx) {
+// The way back from id.anantf.com: this page's address (or `path` on this site, such as a guide's own address on its
+// home card), keeping only the query words the site reads, and only in the form it reads them. Everything else is
+// dropped: the one-time notices ("Saved." and friends), which would come back after signing in or out, and any text an
+// outsider put in the address, which would otherwise be echoed into a compressed page beside guide text.
+const BACK_KEYS = { section: /^(0|[1-9][0-9]{0,4})$/, before: /^[1-9][0-9]{0,9}$/ };
+export function backUrl(ctx, path = null) {
   try {
-    const u = new URL(ctx.url);
-    for (const k of NOTICE_KEYS) u.searchParams.delete(k);
+    const here = new URL(ctx.url);
+    const home = new URL(ctx.origin);
+    const u = path === null ? new URL(here.pathname, home) : new URL(path, home);
+    if (u.origin !== home.origin) return `${home.origin}/`;
+    if (path === null) {
+      for (const [k, ok] of Object.entries(BACK_KEYS)) {
+        const v = here.searchParams.get(k);
+        if (v !== null && ok.test(v)) u.searchParams.set(k, v);
+      }
+    }
     return u.href;
   } catch {
     return `${ctx.origin}/`;
   }
 }
 
-export function signInUrl(ctx) {
-  return `${ctx.idOrigin}/signin?return=${encodeURIComponent(backUrl(ctx))}`;
+// `path`: where to come back to, if not this page (a path on this site, checked by backUrl).
+export function signInUrl(ctx, path = null) {
+  return `${ctx.idOrigin}/signin?return=${encodeURIComponent(backUrl(ctx, path))}`;
 }
 
 function signOutUrl(ctx) {
@@ -77,9 +88,11 @@ function bar(ctx, { back = false, backHref = '/', backLabel = 'Guides' } = {}) {
   const lead = back
     ? `<a class="app-bar-btn app-back" href="${esc(backHref)}">${esc(backLabel)}</a>`
     : '<a class="app-bar-btn app-back" href="https://anantf.com/">anantf.com</a>';
-  const trail = ctx.who
-    ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}">Sign out</a>`
-    : `<a class="app-bar-btn" href="${esc(signInUrl(ctx))}">Sign in</a>`;
+  // No account link when the sign-in check itself failed: "Sign in" would loop for someone already signed in.
+  const trail = ctx.idFailed ? ''
+    : ctx.who
+      ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}">Sign out</a>`
+      : `<a class="app-bar-btn" href="${esc(signInUrl(ctx))}">Sign in</a>`;
   return `<header class="app-bar app-bar--static"><div class="app-bar-row"><div class="app-bar-lead">${lead}</div>` +
     `<div class="app-bar-title"></div><div class="app-bar-trail">${trail}</div></div></header>`;
 }
@@ -98,7 +111,7 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=5"><script src="/app.js?v=5" defer></script>
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=5"><script src="/app.js?v=6" defer></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main" id="main">${body}</main></body></html>`;
 }
@@ -117,7 +130,7 @@ function card(ctx, page, readable, renderInline) {
     extra = ctx.who
       ? `<p class="guide-card-note">For ${esc(LEVEL_FOR[page.read_level] || LEVEL_FOR.consultant)}. ` +
         `${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)}${esc(send)}</p>`
-      : `<div class="app-card-actions"><a class="app-btn app-btn--secondary app-btn--compact" href="${esc(signInUrl(ctx))}">Sign in with Google</a></div>`;
+      : `<div class="app-card-actions"><a class="app-btn app-btn--secondary app-btn--compact" href="${esc(signInUrl(ctx, `/${page.slug}`))}">Sign in with Google</a></div>`;
   }
   return `<li class="app-card guide-card${locked && !readable ? ' is-locked' : ''}">${title}${summary}${extra}</li>`;
 }
@@ -188,7 +201,8 @@ function summaryText(page) {
 }
 
 // What a reader below the page's level gets instead of its text.
-export function lockedView(ctx, { page }) {
+// `kept`: a line for a refused Save (nothing was saved, his text is kept in the tab).
+export function lockedView(ctx, { page, kept = '' }) {
   const level = LEVEL_FOR[page.read_level] || LEVEL_FOR.consultant;
   const who = ctx.who
     ? `${ctx.who.name ? `${esc(ctx.who.name)} (${esc(ctx.who.email || '')})` : esc(ctx.who.email || 'a Google account')}`
@@ -208,7 +222,7 @@ export function lockedView(ctx, { page }) {
     back: true,
     description: summaryText(page),
     body: `<div class="app-empty guide-locked"><div class="app-empty-icon">${ICON_LOCK}</div>` +
-      `<h1 class="app-empty-title">${esc(page.title)}</h1></div>${body}`,
+      `<h1 class="app-empty-title">${esc(page.title)}</h1></div>${kept ? `<p class="guide-error" role="alert">${esc(kept)}</p>` : ''}${body}`,
   });
 }
 
@@ -283,12 +297,16 @@ export function editView(ctx, { page, text, section, baseRev, note, anchor = '',
   });
 }
 
-export function conflictView(ctx, { page, text, section, baseRev, note, anchor = '', newerText, yours, by, at }) {
+// `twin`: his section's heading appears more than once and the page's headings changed, so his part cannot be found.
+export function conflictView(ctx, { page, text, section, baseRev, note, anchor = '', newerText, yours, by, at, twin = false }) {
   const who = by ? `${esc(by)}, ${esc(fmtDateTime(at))}` : 'someone else';
+  const where = twin
+    ? 'and the heading of the part you edited appears more than once on the page, so it cannot be told which one is yours'
+    : 'and the part you edited moved';
   const intro = yours === null
     ? `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it. Nothing was overwritten. ` +
       'Your text is in the box; the newer text is below it. Copy across what you need, then save again.</p>'
-    : `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it, and the part you edited moved. ` +
+    : `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it, ${where}. ` +
       'Nothing was overwritten. The box now holds the newer page; your text is below it. Copy your changes in, then save.</p>';
   // The read-only box is named by the heading above it.
   const box = (heading, value) => `<section class="guide-other"><h2 class="app-section-header" id="guide-other-title">${heading}</h2>` +
@@ -304,17 +322,18 @@ export function conflictView(ctx, { page, text, section, baseRev, note, anchor =
 
 // --- History ------------------------------------------------------------------------------------------------------
 
-// `older`: the id to page back from when there are older versions; `newest`: this is the first page (its top row is the
-// current version).
-export function historyView(ctx, { page, list, older = null, newest = true }) {
-  const rows = list.map((r, i) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(page.slug)}/rev/${r.id}"><span class="app-row-body">` +
-    `<span class="app-row-title">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${newest && i === 0 ? ' · current' : ''}</span>` +
+// `older`: the id to page back from when there are older versions; `newest`: this is the first page; `before`: the
+// ?before= of this page (carried to each version, so its back link returns here).
+export function historyView(ctx, { page, list, older = null, newest = true, before = null }) {
+  const from = before ? `?before=${before}` : '';
+  const rows = list.map((r) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(page.slug)}/rev/${r.id}${esc(from)}"><span class="app-row-body">` +
+    `<span class="app-row-title">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${r.id === page.current_rev ? ' · current' : ''}</span>` +
     `<span class="app-row-sub">${r.note ? esc(r.note) : 'No note'}</span></span></a></li>`).join('');
   return layout(ctx, {
     title: `History of ${page.title}`,
     back: true, backHref: `/${page.slug}`, backLabel: page.title,
     body: `<h1 class="app-large-title">History</h1><p class="guide-sub">${esc(page.title)}. Nothing is ever deleted; restoring makes a new version.</p>` +
-      `<ul class="app-list">${rows || '<li class="app-row"><span class="app-row-body">No versions yet.</span></li>'}</ul>` +
+      `<ul class="app-list">${rows || `<li class="app-row"><span class="app-row-body">${newest ? 'No versions yet.' : 'No older versions.'}</span></li>`}</ul>` +
       (older || !newest
         ? `<div class="app-btn-row guide-actions">${newest ? '' : `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">Newest versions</a>`}` +
           `${older ? `<a class="app-btn app-btn--outline app-btn--compact" href="/${esc(page.slug)}/history?before=${esc(older)}">Older versions</a>` : ''}</div>`
@@ -335,13 +354,14 @@ function diffHtml(diff) {
   return `<div class="guide-diff">${rows}</div>`;
 }
 
-export function revisionView(ctx, { page, rev, prev, diff, rendered, current, editable }) {
+// `before`: the history page he came from (?before=), so the back link returns to it.
+export function revisionView(ctx, { page, rev, prev, diff, rendered, current, editable, before = null }) {
   const restore = editable && !current
     ? `<div class="app-btn-row guide-actions"><a class="app-btn app-btn--outline app-btn--compact" href="/${esc(page.slug)}/rev/${rev.id}/restore">Restore this version</a></div>`
     : '';
   return layout(ctx, {
     title: `Version of ${page.title}`,
-    back: true, backHref: `/${page.slug}/history`, backLabel: 'History',
+    back: true, backHref: `/${page.slug}/history${before ? `?before=${before}` : ''}`, backLabel: 'History',
     body: `<h1 class="app-large-title">${esc(fmtDateTime(rev.at))}</h1>` +
       `<p class="guide-sub">${esc(page.title)} · saved by ${esc(rev.author_name)}${current ? ' · current version' : ''}</p>` +
       (rev.note ? `<p class="app-text guide-note">“${esc(rev.note)}”</p>` : '') +

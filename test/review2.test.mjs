@@ -29,13 +29,15 @@ const post = (env, path, identity, form) => handle(req(path, { identity, method:
 // 7 Dec 2026 (best of 5 after a warm-up; harmless text 1.3 ms): 14.3.3 gives ratios of 2 to 50 (linkify, html) and 17
 // to 20 (reference definitions); 14.1.0 gave 740 to 3300 (linkify, 0.9 to 4.3 s) and 136 to 142 (reference
 // definitions, 0.18 s). The limits (200 and 50) sit near the middle on a log scale, about 3 to 4 times from each side.
-// A 2 s ceiling backs them up.
+// An 800 ms ceiling (under the live 1 s CPU cap) backs them up.
 
 const fill = (unit, head = '', tail = '') =>
   head + unit.repeat(Math.floor((MAX_BODY_BYTES - head.length - tail.length) / unit.length)) + tail;
 
 const HARMLESS = fill('Plain words in a line of ordinary text, nothing special here.\n');
-const CEILING_MS = 2000;
+// Under the live 1 s CPU cap (wrangler.jsonc limits.cpu_ms), with headroom for a slow shared runner: a slowdown that
+// hits every input alike (which the ratio cannot see) still fails here before it is cut off live.
+const CEILING_MS = 800;
 
 const SLOW = [
   ['linkify: unknown scheme a:// repeated', fill('a://'), 200],

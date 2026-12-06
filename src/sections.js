@@ -91,3 +91,15 @@ export function headingIsUnique(body, n) {
   const s = getSection(body, n);
   return !!s && countHeading(body, firstLine(s.text)) === 1;
 }
+
+// The page's headings in order, as (rank, title): two texts with the same outline have the same sections by number.
+const outline = (body) => listSections(body).map((x) => `${x.depth} ${x.title}`).join('\n');
+
+// Section n of an older text, found in a newer one: by its heading line when that heading is one of a kind in the
+// older text; when it repeats there (two "Notes"), by number, and only if the whole heading outline is unchanged (the
+// full list, so one twin deleted and another added elsewhere does not pass). Null if it cannot be told.
+export function findSection(oldBody, n, newBody) {
+  if (headingIsUnique(oldBody, n)) return matchSection(oldBody, n, newBody);
+  if (!getSection(oldBody, n) || outline(oldBody) !== outline(newBody)) return null;
+  return getSection(newBody, n) ? n : null;
+}

@@ -29,7 +29,10 @@ export function headers({ private: priv = true, type = 'text/html; charset=utf-8
   });
   // Open pages differ by cookie (signed in or not); every page by whether it went out compressed (see gzipped()).
   h.set('Vary', priv ? 'Accept-Encoding' : 'Cookie, Accept-Encoding');
-  for (const c of cookies) if (c) h.append('Set-Cookie', c);
+  for (const c of cookies) {
+    if (!c) continue;
+    try { h.append('Set-Cookie', c); } catch { /* a value Headers refuses (never expected from ntf-id): skip it */ }
+  }
   return h;
 }
 
