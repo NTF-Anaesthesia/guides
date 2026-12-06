@@ -1,0 +1,25 @@
+{
+  // guides: the members' guides wiki at guides.anantf.com. Pages and their history live in D1, never in this repo.
+  // Who is signed in comes from ntf-id over the service binding ID (contract: NTF-Anaesthesia/ntf-id README).
+  "name": "guides",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "guides.anantf.com", "custom_domain": true }],
+  "observability": { "enabled": true },
+  // Icons, styles, the manifest and the page script. Paths that match a file are served without the Worker.
+  "assets": { "directory": "public" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "guides",
+      "database_id": "e3bfab9a-6a41-4de1-a71f-b1cb4f573258",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "services": [{ "binding": "ID", "service": "ntf-id" }],
+  "vars": {
+    "ID_ORIGIN": "https://id.anantf.com"
+  }
+}

@@ -1,0 +1,40 @@
+// Small HTTP helpers: headers for open and locked answers, escaping, the page shell.
+
+export const SESSION_COOKIE = '__Secure-ntf_sid';
+export const KIT = 'https://design.anantf.com/v1/app.css';
+
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://design.anantf.com; " +
+  "font-src https://design.anantf.com; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
+  "form-action 'self' https://id.anantf.com; frame-ancestors 'none'; base-uri 'none'";
+
+export function hasSessionCookie(header) {
+  return String(header || '').split(';').some((p) => p.trim().startsWith(`${SESSION_COOKIE}=`) && p.trim().length > SESSION_COOKIE.length + 1);
+}
+
+export function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+
+// `private`: the answer depends on who asked (signed in, or a locked page): never stored anywhere.
+// Otherwise (open page, signed out): cacheable, checked again on each visit.
+export function headers({ private: priv = true, type = 'text/html; charset=utf-8', cookies = [] } = {}) {
+  const h = new Headers({
+    'Content-Type': type,
+    'Cache-Control': priv ? 'private, no-store' : 'public, no-cache',
+    'X-Robots-Tag': 'noindex',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': CSP,
+  });
+  if (!priv) h.set('Vary', 'Cookie');
+  for (const c of cookies) if (c) h.append('Set-Cookie', c);
+  return h;
+}
+
+export function html(body, { status = 200, private: priv = true, cookies = [] } = {}) {
+  return new Response(body, { status, headers: headers({ private: priv, cookies }) });
+}
+
+export function redirect(location, status = 302) {
+  return new Response(null, { status, headers: { Location: location, 'Cache-Control': 'private, no-store' } });
+}

@@ -1,0 +1,140 @@
+// The level matrix: 5 identities x every route in the Worker's route table. A marker from each page must never reach
+// a viewer below that page's read level, and locked answers must be no-store and noindex.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { handle, ROUTES } from '../src/app.js';
+import { canRead, LEVEL_RANK } from '../src/levels.js';
+import { IDENTITIES, PEOPLE, pagesOf, plantMarkers, req, testEnv } from './helpers.mjs';
+
+// Paths to request for each route in src/app.js ROUTES. A new route without an entry here fails the first test.
+function samplePaths(env) {
+  return {
+    home: ['/'],
+    page: [...pagesOf(env).map((p) => `/${p.slug}`), '/no-such-page'],
+  };
+}
+
+const METHODS = ['GET', 'POST', 'PUT', 'DELETE'];
+
+test('every route in the route table is in the matrix', () => {
+  const env = testEnv();
+  const names = ROUTES.map((r) => r.name).sort();
+  assert.deepEqual(names, Object.keys(samplePaths(env)).sort());
+  for (const r of ROUTES) assert.ok(samplePaths(env)[r.name].length > 0, r.name);
+});
+
+test('the seeded pages: six, three locked at the three levels', () => {
+  const env = testEnv();
+  const levels = Object.fromEntries(pagesOf(env).map((p) => [p.slug, p.read_level]));
+  assert.deepEqual(levels, {
+    home: 'open', 'leave-and-call': 'open', 'baby-mo': 'open',
+    resident: 'resident', 'senior-resident': 'senior', ac: 'consultant',
+  });
+});
+
+test('level matrix: no marker reaches a lower level, on any route or method', async () => {
+  const env = testEnv();
+  const markers = plantMarkers(env);
+  const pages = pagesOf(env);
+  const paths = Object.values(samplePaths(env)).flat();
+  let checked = 0;
+  for (const identity of IDENTITIES) {
+    const who = identity === 'signedout' ? null : PEOPLE[identity];
+    for (const path of paths) {
+      for (const method of METHODS) {
+        const res = await handle(req(path, { identity, method }), env);
+        const body = await res.text();
+        const where = `${identity} ${method} ${path}`;
+        for (const p of pages) {
+          if (!canRead(who, p)) {
+            assert.ok(!body.includes(markers[p.slug]), `${where} leaked ${p.slug}`);
+          }
+        }
+        const slug = path.slice(1);
+        const target = pages.find((p) => p.slug === slug);
+        if (method !== 'GET') {
+          assert.equal(res.status, 405, where);
+        } else if (target && target.slug !== 'home') {
+          const readable = canRead(who, target);
+          assert.equal(res.status, readable ? 200 : 403, where);
+          if (readable) assert.ok(body.includes(markers[slug]), `${where} should show its text`);
+          if (target.read_level !== 'open') {
+            assert.equal(res.headers.get('Cache-Control'), 'private, no-store', where);
+            assert.equal(res.headers.get('X-Robots-Tag'), 'noindex', where);
+          }
+        }
+        if (res.status < 300 || res.status >= 400) assert.match(res.headers.get('Content-Security-Policy') || '', /script-src 'self'/, where);
+        if (who) assert.equal(res.headers.get('Cache-Control'), 'private, no-store', `${where} signed in`);
+        checked++;
+      }
+    }
+  }
+  assert.equal(checked, IDENTITIES.length * paths.length * METHODS.length);
+});
+
+test('admins read every page whatever their level', async () => {
+  const env = testEnv();
+  const markers = plantMarkers(env);
+  for (const p of pagesOf(env).filter((x) => x.slug !== 'home')) {
+    const res = await handle(new Request(`https://guides.anantf.com/${p.slug}`, { headers: { Cookie: '__Secure-ntf_sid=tok-admin' } }), env);
+    assert.equal(res.status, 200, p.slug);
+    assert.ok((await res.text()).includes(markers[p.slug]), p.slug);
+  }
+});
+
+test('open pages are cacheable for signed-out readers; locked pages never', async () => {
+  const env = testEnv();
+  plantMarkers(env);
+  for (const p of pagesOf(env).filter((x) => x.slug !== 'home')) {
+    const res = await handle(req(`/${p.slug}`), env);
+    const cc = res.headers.get('Cache-Control');
+    if (p.read_level === 'open') assert.equal(cc, 'public, no-cache', p.slug);
+    else assert.equal(cc, 'private, no-store', p.slug);
+  }
+  const home = await handle(req('/'), env);
+  assert.equal(home.headers.get('Cache-Control'), 'public, no-cache');
+});
+
+test('a level typo locks the page rather than opening it', () => {
+  assert.equal(canRead(PEOPLE.senior, { read_level: 'senoir' }), false);
+  assert.equal(canRead(PEOPLE.consultant, { read_level: 'senoir' }), true);
+  assert.equal(LEVEL_RANK.open, -1);
+});
+
+test('the sign-in check failing shows no text and asks to try again', async () => {
+  const env = testEnv();
+  const markers = plantMarkers(env);
+  env.ID = { async sessionAndCookie() { throw new Error('down'); } };
+  for (const path of ['/', '/ac', '/resident', '/leave-and-call']) {
+    const res = await handle(req(path, { identity: 'consultant' }), env);
+    assert.equal(res.status, 503, path);
+    const body = await res.text();
+    for (const m of Object.values(markers)) assert.ok(!body.includes(m), path);
+  }
+});
+
+test('no cookie means no call to the sign-in service', async () => {
+  const env = testEnv();
+  await handle(req('/ac'), env);
+  await handle(req('/', { headers: { Cookie: 'other=1' } }), env);
+  assert.equal(env.ID.calls.length, 0);
+});
+
+// Markers are invented in these tests; they must not exist in any file the site serves or builds from.
+test('markers never appear in a static file or the source', () => {
+  const env = testEnv();
+  const markers = Object.values(plantMarkers(env));
+  const root = new URL('../', import.meta.url);
+  const walk = (dir) => readdirSync(new URL(dir, root)).flatMap((n) => {
+    const rel = `${dir}${n}`;
+    return statSync(new URL(rel, root)).isDirectory() ? walk(`${rel}/`) : [rel];
+  });
+  const files = ['public/', 'src/', 'migrations/', 'tools/'].flatMap(walk);
+  assert.ok(files.some((f) => f.startsWith('public/')));
+  for (const f of files) {
+    const text = readFileSync(new URL(f, root), 'latin1');
+    for (const m of markers) assert.ok(!text.includes(m), `${m} in ${f}`);
+    assert.ok(!/ZQX[A-Z]+MARK\d/.test(text), `marker pattern in ${f}`);
+  }
+});
