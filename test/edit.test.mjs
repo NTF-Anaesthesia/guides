@@ -280,10 +280,12 @@ test('history, inline diff, and restore as a new revision after one confirm', as
   assert.equal(total, 4);
 });
 
-test('history needs a signed-in reader of the page', async () => {
+test('history needs a member (resident or above, or an admin) who can read the page', async () => {
   const env = testEnv();
   assert.equal((await handle(req('/leave-and-call/history'), env)).status, 403);
-  assert.equal((await handle(req('/leave-and-call/history', { identity: 'none' }), env)).status, 200);
+  assert.equal((await handle(req('/leave-and-call/history', { identity: 'none' }), env)).status, 403);
+  assert.equal((await handle(req('/leave-and-call/history', { identity: 'resident' }), env)).status, 200);
+  assert.equal((await handle(req('/leave-and-call/history', { identity: 'admin' }), env)).status, 200);
   assert.equal((await handle(req('/ac/history', { identity: 'senior' }), env)).status, 403);
 });
 
@@ -301,9 +303,9 @@ test('Recent changes lists only pages the reader may read', async () => {
   const consultant = await (await as('consultant')).text();
   assert.ok(consultant.includes('AC guide'));
   assert.ok(consultant.includes('ZZACNOTE'));
-  const none = await (await as('none')).text();
-  assert.ok(!none.includes('Resident guide'));
-  assert.ok(none.includes('Leave and call requests'));
+  assert.equal((await as('none')).status, 403);
+  const admin = await (await as('admin')).text();
+  assert.ok(admin.includes('AC guide'));
 });
 
 test('the edit form: toolbar, text box, preview, draft key tied to the page and section', async () => {

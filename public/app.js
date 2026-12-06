@@ -1,12 +1,14 @@
 // The only script on guides.anantf.com. Installable, never prompted. On edit pages: the small toolbar and the
 // unsaved-text keeper. It never turns Markdown into HTML (the Worker draws every preview). Unsaved text lives in this
-// tab's sessionStorage only, keyed to the signed-in member, and is cleared when a different member (or nobody) is
-// signed in, on sign-out, and on save.
+// tab's sessionStorage only, keyed to the signed-in member. It is cleared when a different member is signed in, on
+// the Sign out link, and once the Worker confirms the save ("Saved." on the next page). It is kept through a page
+// where nobody is signed in (a session that ran out while typing), so it comes back after signing in again.
 addEventListener('beforeinstallprompt', (e) => e.preventDefault());
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS press states
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 const PREFIX = 'guides-draft:';
+const PENDING = 'guides-pending'; // the draft key of a save sent and not yet confirmed
 const member = document.body ? document.body.dataset.member || '' : '';
 
 function store() {
@@ -22,9 +24,18 @@ function clearDrafts(keep) {
   }
 }
 
-// Drafts of anyone but the member signed in now go.
-clearDrafts(member || null);
+// Drafts of anyone but the member signed in now go. Signed out: keep them (cleared by the Sign out link instead).
+if (member) clearDrafts(member);
 for (const a of document.querySelectorAll('a[href*="/signout"]')) a.addEventListener('click', () => clearDrafts(null));
+
+// The save went through: its draft is done.
+const done = document.querySelector('.guide-notice[data-slug]');
+if (done && member) {
+  const s = store();
+  const pending = s && s.getItem(PENDING);
+  if (pending && pending.startsWith(`${PREFIX}${member}:${done.dataset.slug}:`)) s.removeItem(pending);
+  if (s) s.removeItem(PENDING);
+}
 
 const form = document.querySelector('form.guide-edit');
 if (form && member) {
@@ -50,10 +61,19 @@ if (form && member) {
     };
     box.addEventListener('input', keep);
     form.addEventListener('submit', (e) => {
-      if (e.submitter && e.submitter.value === 'save') s.removeItem(key);
-      else keep();
+      keep();
+      if (e.submitter && e.submitter.value === 'save') {
+        try { s.setItem(PENDING, key); } catch { /* full: skip */ }
+      }
     });
   }
+
+  // One submit at a time: a second tap on Save would otherwise arrive as a false "saved by someone else".
+  form.addEventListener('submit', (e) => {
+    if (form.dataset.sent) { e.preventDefault(); return; }
+    form.dataset.sent = '1';
+  });
+  addEventListener('pageshow', () => { delete form.dataset.sent; }); // back to this page from the next one
 
   // Toolbar: works on the text box's own selection, so the phone keyboard, autocorrect and dictation stay as they are.
   const bar = form.querySelector('.guide-toolbar');

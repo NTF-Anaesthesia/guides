@@ -38,9 +38,14 @@ export function canEdit(who, page) {
   return rank >= Math.max(0, levelRank(page.edit_level));
 }
 
-// History, diffs and Recent changes show who saved what: for signed-in readers of the page only.
+// A member: added at resident level or above, or an admin. Signing in with any Google account (level none) is not.
+export function isMember(who) {
+  return !!who && (!!who.admin || viewerRank(who) >= LEVEL_RANK.resident);
+}
+
+// History, diffs, Recent changes and the editor's name show who saved what: for members who can read the page only.
 export function canSeeHistory(who, page) {
-  return !!who && canRead(who, page);
+  return isMember(who) && canRead(who, page);
 }
 
 // The page levels this viewer may read (for filtering lists in the database).

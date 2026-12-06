@@ -2,25 +2,28 @@
 // Every route that can show page text checks the page's read level first (levels.js), and answers for locked pages
 // or signed-in viewers are `private, no-store`.
 
-import { canEdit, canRead, canSeeHistory, isLocked, readableLevels } from './levels.js';
+import { canEdit, canRead, canSeeHistory, isLocked, isMember, readableLevels } from './levels.js';
 import {
   getCurrentText, getPageMeta, getRevision, listCards, listRevisions, previousRevision, recentChanges, saveRevision,
 } from './store.js';
 import { hasSessionCookie, html, redirect } from './http.js';
 import { renderInline, renderMarkdown } from './render.js';
-import { getSection, matchSection, replaceSection } from './sections.js';
+import { getSection, listSections, matchSection, replaceSection } from './sections.js';
 import { foldDiff, lineDiff } from './diff.js';
 import {
   changesView, conflictView, editView, fmtDateTime, historyView, homeView, lockedView, messageView, pageView,
-  restoreView, revisionView,
+  restoreView, revisionView, signInUrl,
 } from './views.js';
 
 const SPACE = 'guides';
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const RESERVED = new Set(['changes']);
 export const MAX_BODY_BYTES = 92160; // 90 KB, as the revisions table's CHECK
-const MAX_FORM_BYTES = 600_000; // 90 KB of text, URL-encoded, fits well inside this
+const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const MAX_NOTE = 200;
+const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
+// Routes that may still be answered, as to a signed-out reader, when the sign-in check fails: open pages only.
+const READ_WITHOUT_ID = new Set(['home', 'page']);
 
 const slugOf = (s) => (SLUG.test(s) && !RESERVED.has(s) ? s : null);
 const pagePath = (re) => (p) => {
@@ -43,16 +46,38 @@ export const ROUTES = [
   { name: 'restore', method: 'POST', match: pagePath(/^\/([^/]+)\/rev\/([1-9][0-9]{0,9})\/restore$/), handler: restore },
 ];
 
-// Who is asking, from ntf-id over the service binding. No cookie: signed out without a call.
+// Who is asking, from ntf-id over the service binding. No cookie: signed out without a call. A hanging binding counts
+// as a failed check after ID_TIMEOUT_MS.
 async function identify(request, env) {
   const cookie = request.headers.get('Cookie') || '';
   if (!hasSessionCookie(cookie)) return { who: null, setCookie: null };
-  const r = await env.ID.sessionAndCookie(cookie);
-  return { who: (r && r.who) || null, setCookie: (r && r.setCookie) || null };
+  let timer;
+  const limit = Number(env.ID_TIMEOUT_MS) || ID_TIMEOUT_MS;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), limit); });
+  try {
+    const r = await Promise.race([env.ID.sessionAndCookie(cookie), late]);
+    return { who: (r && r.who) || null, setCookie: (r && r.setCookie) || null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// HEAD is answered as GET (same checks, status and headers) without the body.
+function allowed(pathname) {
+  const m = new Set(ROUTES.filter((r) => r.match(pathname)).map((r) => r.method));
+  if (m.has('GET')) m.add('HEAD');
+  return ['GET', 'HEAD', 'POST'].filter((x) => m.has(x)).join(', ');
 }
 
 export async function handle(request, env) {
+  const res = await answer(request, env);
+  if (request.method !== 'HEAD') return res;
+  return new Response(null, { status: res.status, headers: res.headers });
+}
+
+async function answer(request, env) {
   const url = new URL(request.url);
+  const method = request.method === 'HEAD' ? 'GET' : request.method;
   const ctx = {
     url: url.href,
     origin: url.origin,
@@ -61,6 +86,7 @@ export async function handle(request, env) {
     request,
     who: null,
     setCookie: null,
+    idDown: false, // the sign-in check failed; open pages are answered as to a signed-out reader, never cached
   };
   let found = null;
   let params = null;
@@ -69,15 +95,20 @@ export async function handle(request, env) {
     const p = r.match(url.pathname);
     if (!p) continue;
     pathKnown = true;
-    if (r.method === request.method) { found = r; params = p; break; }
+    if (r.method === method) { found = r; params = p; break; }
   }
   if (!pathKnown) return html(messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
-  if (!found) return html(messageView(ctx, 'Not allowed', 'That request is not allowed here.'), { status: 405 });
+  if (!found) {
+    const res = html(messageView(ctx, 'Not allowed', 'That request is not allowed here.'), { status: 405 });
+    res.headers.set('Allow', allowed(url.pathname));
+    return res;
+  }
   try {
     ({ who: ctx.who, setCookie: ctx.setCookie } = await identify(request, env));
   } catch (e) {
     console.error('guides: session check failed', e && e.message);
-    return html(messageView(ctx, 'Try again', 'The sign-in check did not answer. Please try again in a minute.'), { status: 503 });
+    if (!READ_WITHOUT_ID.has(found.name)) return idDownView(ctx);
+    ctx.idDown = true;
   }
   try {
     return await found.handler(ctx, env, params);
@@ -87,14 +118,30 @@ export async function handle(request, env) {
   }
 }
 
-const reply = (ctx, body, opts = {}) => html(body, { cookies: [ctx.setCookie], ...opts });
+const reply = (ctx, body, opts = {}) => html(body, { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) });
+
+function idDownView(ctx) {
+  return html(messageView(ctx, 'Try again', 'The sign-in check did not answer. Please try again in a minute.'), { status: 503 });
+}
+
+// The notice after a save or restore (the page script clears the saved draft when it sees data-slug on it).
+function noticeOf(ctx) {
+  return {
+    saved: ctx.query.has('saved'), restored: ctx.query.has('restored'), unchanged: ctx.query.has('unchanged'),
+  };
+}
+
+// Where a page is shown: the home intro is the page `home`, shown at /.
+const pageUrl = (ctx, meta, query = '') => `${ctx.origin}/${meta.slug === 'home' ? '' : meta.slug}${query}`;
 
 async function home(ctx, env) {
   const [intro, cards] = await Promise.all([
     getPageMeta(env.DB, SPACE, 'home').then((p) => (p && canRead(ctx.who, p) ? getCurrentText(env.DB, p) : null)),
     listCards(env.DB, SPACE),
   ]);
-  const body = homeView(ctx, { intro, cards, renderInline, renderMarkdown, canRead: (p) => canRead(ctx.who, p) });
+  const body = homeView(ctx, {
+    intro, cards, renderInline, renderMarkdown, canRead: (p) => canRead(ctx.who, p), ...noticeOf(ctx),
+  });
   return reply(ctx, body, { private: !!ctx.who });
 }
 
@@ -102,12 +149,20 @@ async function home(ctx, env) {
 async function readablePage(ctx, env, slug) {
   const meta = await getPageMeta(env.DB, SPACE, slug);
   if (!meta) return { res: reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 }) };
-  if (!canRead(ctx.who, meta)) return { res: reply(ctx, lockedView(ctx, { page: meta }), { status: 403 }) };
+  if (!canRead(ctx.who, meta)) {
+    // Signed in, but the check failed: we cannot tell whether this reader may see it, so ask to try again.
+    if (ctx.idDown) return { res: idDownView(ctx) };
+    return { res: reply(ctx, lockedView(ctx, { page: meta }), { status: 403 }) };
+  }
   return { meta };
 }
 
+// A refusal. Signed out: the way forward is to sign in (back to this same address); else back to the page.
 function notAllowed(ctx, meta, text) {
-  return reply(ctx, messageView(ctx, 'Not allowed', text, { href: `/${meta.slug}`, label: meta.title }), { status: 403 });
+  const link = ctx.who
+    ? { href: `/${meta.slug}`, label: meta.title }
+    : { href: signInUrl(ctx), label: 'Sign in with Google', primary: true };
+  return reply(ctx, messageView(ctx, 'Not allowed', text, link), { status: 403 });
 }
 
 async function page(ctx, env, { slug }) {
@@ -117,8 +172,7 @@ async function page(ctx, env, { slug }) {
   const rev = await getCurrentText(env.DB, meta);
   const body = pageView(ctx, {
     page: meta, rev, renderMarkdown,
-    editable: canEdit(ctx.who, meta), history: canSeeHistory(ctx.who, meta),
-    saved: ctx.query.has('saved'), restored: ctx.query.has('restored'), unchanged: ctx.query.has('unchanged'),
+    editable: canEdit(ctx.who, meta), history: canSeeHistory(ctx.who, meta), ...noticeOf(ctx),
   });
   return reply(ctx, body, { private: isLocked(meta) || !!ctx.who });
 }
@@ -143,6 +197,10 @@ async function edit(ctx, env, { slug }) {
     text = s.text;
   }
   return reply(ctx, editView(ctx, { page: meta, text, section, baseRev: rev ? rev.id : null, note: '' }));
+}
+
+function historyRefusal(ctx) {
+  return ctx.who ? 'The history is for members (resident or above). Any member can add you.' : 'Sign in to see the history.';
 }
 
 function editRefusal(ctx, meta) {
@@ -189,6 +247,11 @@ async function changeGuard(ctx, env, slug) {
   return { meta, form };
 }
 
+const tooLong = (n) => `The page would be ${Math.ceil(n / 1024)} KB; a page holds at most 90 KB. Split it or shorten it.`;
+
+// The headings after a replaced section, as (depth, title): a section save must leave them as they were.
+const headsFrom = (body, from) => listSections(body).filter((x) => x.start >= from).map((x) => `${x.depth} ${x.title}`).join('\n');
+
 async function save(ctx, env, { slug }) {
   const { meta, form, res } = await changeGuard(ctx, env, slug);
   if (res) return res;
@@ -198,9 +261,15 @@ async function save(ctx, env, { slug }) {
   const baseRev = intOrNull(form.get('base_rev'));
   if (Number.isNaN(section)) return reply(ctx, messageView(ctx, 'Not found', 'There is no such section.'), { status: 400 });
   const form0 = { page: meta, text, section, baseRev, note };
+  if (!form.has('body')) return reply(ctx, messageView(ctx, 'Not allowed', 'That request was not a form from this site.'), { status: 400 });
+  // The cap first, so nothing larger is ever drawn or cut into sections.
+  if (bytes(text) > MAX_BODY_BYTES) return reply(ctx, editView(ctx, { ...form0, error: tooLong(bytes(text)) }), { status: 413 });
 
   if (form.get('action') === 'preview') {
     return reply(ctx, editView(ctx, { ...form0, preview: renderMarkdown(text) }));
+  }
+  if (section === null && text.trim() === '') {
+    return reply(ctx, editView(ctx, { ...form0, error: 'The box is empty, so nothing was saved. To bring back an older version, use History.' }), { status: 400 });
   }
   const rev = await getCurrentText(env.DB, meta);
   const currentId = rev ? rev.id : null;
@@ -208,13 +277,21 @@ async function save(ctx, env, { slug }) {
   const current = rev ? rev.body : '';
   const next = section === null ? text : replaceSection(current, section, text);
   if (next === null) return conflict(ctx, env, meta, { text, section, baseRev, note, rev });
-  if (bytes(next) > MAX_BODY_BYTES) {
-    return reply(ctx, editView(ctx, { ...form0, error: `The page would be ${Math.ceil(bytes(next) / 1024)} KB; a page holds at most 90 KB. Split it or shorten it.` }), { status: 413 });
+  if (section !== null) {
+    // The rest of the page is kept byte for byte; check its headings still read as headings (an unclosed ``` block or
+    // similar in the new text would turn them into part of this section).
+    const s = getSection(current, section);
+    const tail = current.length - s.end;
+    if (headsFrom(current, s.end) !== headsFrom(next, next.length - tail)) {
+      return reply(ctx, editView(ctx, { ...form0, error: 'Saving this would swallow the headings after this section, ' +
+        'usually because a ``` code block is not closed. Close it (or remove the ```), then save again.' }), { status: 400 });
+    }
   }
-  if (next === current) return redirect(`${ctx.origin}/${meta.slug}?unchanged=1`, 303);
+  if (bytes(next) > MAX_BODY_BYTES) return reply(ctx, editView(ctx, { ...form0, error: tooLong(bytes(next)) }), { status: 413 });
+  if (next === current) return redirect(pageUrl(ctx, meta, '?unchanged=1'), 303);
   const saved = await saveRevision(env.DB, meta, { body: next, who: ctx.who, note, baseRev });
   if (saved.conflict) return conflict(ctx, env, meta, { text, section, baseRev, note, rev: await getCurrentText(env.DB, await getPageMeta(env.DB, SPACE, slug)) });
-  return redirect(`${ctx.origin}/${meta.slug}?saved=${saved.id}`, 303);
+  return redirect(pageUrl(ctx, meta, `?saved=${saved.id}`), 303);
 }
 
 // Someone saved the page after this editor opened it. Nothing is overwritten: the editor's text is kept and shown
@@ -233,14 +310,14 @@ async function conflict(ctx, env, meta, { text, section, baseRev, note, rev }) {
   }
   return reply(ctx, conflictView(ctx, {
     page: meta, ...view, note, baseRev: rev ? rev.id : null,
-    by: rev ? rev.author_name : '', at: rev ? rev.at : null,
+    by: rev && canSeeHistory(ctx.who, meta) ? rev.author_name : '', at: rev ? rev.at : null,
   }), { status: 409 });
 }
 
 async function history(ctx, env, { slug }) {
   const { meta, res } = await readablePage(ctx, env, slug);
   if (res) return res;
-  if (!canSeeHistory(ctx.who, meta)) return notAllowed(ctx, meta, 'Sign in to see the history.');
+  if (!canSeeHistory(ctx.who, meta)) return notAllowed(ctx, meta, historyRefusal(ctx));
   const list = await listRevisions(env.DB, meta);
   return reply(ctx, historyView(ctx, { page: meta, list, editable: canEdit(ctx.who, meta) }));
 }
@@ -248,7 +325,7 @@ async function history(ctx, env, { slug }) {
 async function loadRevision(ctx, env, slug, id, { needEdit = false } = {}) {
   const { meta, res } = await readablePage(ctx, env, slug);
   if (res) return { res };
-  if (!canSeeHistory(ctx.who, meta)) return { res: notAllowed(ctx, meta, 'Sign in to see the history.') };
+  if (!canSeeHistory(ctx.who, meta)) return { res: notAllowed(ctx, meta, historyRefusal(ctx)) };
   if (needEdit && !canEdit(ctx.who, meta)) return { res: notAllowed(ctx, meta, editRefusal(ctx, meta)) };
   const rev = await getRevision(env.DB, meta, id);
   if (!rev) return { res: reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.', { href: `/${meta.slug}/history`, label: 'History' }), { status: 404 }) };
@@ -277,7 +354,7 @@ async function restore(ctx, env, { slug, rev: id }) {
   if (res) return res;
   const rev = await getRevision(env.DB, meta, id);
   if (!rev) return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.'), { status: 404 });
-  if (rev.id === meta.current_rev) return redirect(`${ctx.origin}/${meta.slug}?unchanged=1`, 303);
+  if (rev.id === meta.current_rev) return redirect(pageUrl(ctx, meta, '?unchanged=1'), 303);
   const baseRev = intOrNull(form.get('base_rev'));
   const again = { href: `/${meta.slug}/rev/${rev.id}/restore`, label: 'Look again' };
   if (baseRev !== meta.current_rev) {
@@ -288,12 +365,15 @@ async function restore(ctx, env, { slug, rev: id }) {
   if (saved.conflict) {
     return reply(ctx, messageView(ctx, 'The page changed', 'Someone saved this page just now. Nothing was restored.', again), { status: 409 });
   }
-  return redirect(`${ctx.origin}/${meta.slug}?restored=${saved.id}`, 303);
+  return redirect(pageUrl(ctx, meta, `?restored=${saved.id}`), 303);
 }
 
 async function changes(ctx, env) {
   if (!ctx.who) {
-    return reply(ctx, messageView(ctx, 'Recent changes', 'Sign in to see recent changes.', { href: '/', label: 'All guides' }), { status: 403 });
+    return reply(ctx, messageView(ctx, 'Recent changes', 'Sign in to see recent changes.', { href: signInUrl(ctx), label: 'Sign in with Google', primary: true }), { status: 403 });
+  }
+  if (!isMember(ctx.who)) {
+    return reply(ctx, messageView(ctx, 'Recent changes', 'Recent changes are for members (resident or above). Any member can add you.', { href: '/', label: 'All guides' }), { status: 403 });
   }
   const levels = readableLevels(ctx.who);
   const list = await recentChanges(env.DB, SPACE, levels);

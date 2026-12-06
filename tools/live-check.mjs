@@ -36,6 +36,11 @@ for (const who of Object.keys(RANK)) {
     const readable = RANK[who] >= need;
     const hasText = text.includes('class="app-text guide-text');
     ok(r.status === (readable ? 200 : 403) && hasText === readable, `${who}: /${slug} ${r.status}, text ${hasText ? 'shown' : 'withheld'}`);
+    // The editor's name only for members (resident or above, or admin) who can read the page.
+    const named = /class="guide-meta">Last changed [^<]* by /.test(text);
+    if (readable) ok(named === (RANK[who] >= 1), `${who}: /${slug} editor name ${named ? 'shown' : 'hidden'}`);
+    const head = await fetch(`${base}/${slug}`, { method: 'HEAD', headers, redirect: 'manual' });
+    ok(head.status === r.status && (await head.text()) === '', `${who}: HEAD /${slug} ${head.status}, no body`);
     if (need >= 0) {
       ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex',
         `${who}: /${slug} private, no-store, noindex`);
@@ -43,7 +48,7 @@ for (const who of Object.keys(RANK)) {
   }
 }
 const post = await fetch(`${base}/ac`, { method: 'POST', redirect: 'manual' });
-ok(post.status === 405, `POST /ac is refused (${post.status})`);
+ok(post.status === 405 && post.headers.get('Allow') === 'GET, HEAD', `POST /ac is refused (${post.status}, Allow ${post.headers.get('Allow')})`);
 
 // Editing (S5): who gets the edit form and the history; a cross-site save is refused; a preview is drawn by the server.
 const EDIT = { signedout: [], none: [], resident: ['resident'], senior: ['resident', 'senior-resident'],
@@ -57,7 +62,7 @@ for (const who of Object.keys(RANK)) {
     const text = await r.text();
     ok(r.status === (may ? 200 : 403) && text.includes('name="body"') === may, `${who}: /${slug}/edit ${r.status}`);
     const h = await fetch(`${base}/${slug}/history`, { headers, redirect: 'manual' });
-    const seen = who !== 'signedout' && RANK[who] >= PAGES[slug];
+    const seen = RANK[who] >= 1 && RANK[who] >= PAGES[slug];
     ok(h.status === (seen ? 200 : 403), `${who}: /${slug}/history ${h.status}`);
     ok(h.headers.get('Cache-Control') === 'private, no-store, no-transform', `${who}: /${slug}/history private`);
   }
@@ -70,7 +75,7 @@ for (const who of Object.keys(RANK)) {
     ok(same.status === 200 && (await same.text()).includes('<strong>hi</strong>'), `resident: preview drawn by the server (${same.status})`);
   }
   const ch = await fetch(`${base}/changes`, { headers, redirect: 'manual' });
-  ok(ch.status === (who === 'signedout' ? 403 : 200), `${who}: /changes ${ch.status}`);
+  ok(ch.status === (RANK[who] >= 1 ? 200 : 403), `${who}: /changes ${ch.status}`);
 }
 for (const f of ['/app.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/og.png', '/sw.js']) {
   const r = await fetch(`${base}${f}`);

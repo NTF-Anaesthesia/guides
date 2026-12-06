@@ -12,6 +12,10 @@
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: review fixes: editor names shown only to members who may see the history (the date to everyone);
+  level none no longer opens History or Recent changes; HEAD answered like GET; open pages still open when the
+  sign-in check is down; unsaved text kept through a failed save; section saves that would break the next heading
+  refused; empty saves refused; faster heading ids; clearer padlock and refusal pages; 44 px pencils.
 - 6 Dec 2026: reading side, level matrix, renderer with hostile-input tests, deploy workflow fixed (it skipped every deploy).
 - 6 Dec 2026: repo created and filled from the template.
 
