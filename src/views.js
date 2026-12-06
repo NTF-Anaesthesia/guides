@@ -29,6 +29,13 @@ export function fmtDate(ms) {
     .format(new Date(ms));
 }
 
+export function fmtDateTime(ms) {
+  if (!ms) return '';
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Singapore',
+  }).format(new Date(ms));
+}
+
 export function signInUrl(ctx) {
   return `${ctx.idOrigin}/signin?return=${encodeURIComponent(ctx.url)}`;
 }
@@ -37,9 +44,9 @@ function signOutUrl(ctx) {
   return `${ctx.idOrigin}/signout?return=${encodeURIComponent(ctx.url)}`;
 }
 
-function bar(ctx, { back = false } = {}) {
+function bar(ctx, { back = false, backHref = '/', backLabel = 'Guides' } = {}) {
   const lead = back
-    ? '<a class="app-bar-btn app-back" href="/">Guides</a>'
+    ? `<a class="app-bar-btn app-back" href="${esc(backHref)}">${esc(backLabel)}</a>`
     : '';
   const trail = ctx.who
     ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}">Sign out</a>`
@@ -48,7 +55,7 @@ function bar(ctx, { back = false } = {}) {
     `<div class="app-bar-title"></div><div class="app-bar-trail">${trail}</div></div></header>`;
 }
 
-export function layout(ctx, { title, body, back = false, description = '' }) {
+export function layout(ctx, { title, body, back = false, description = '', backHref = '/', backLabel = 'Guides' }) {
   const full = title === 'Guides' ? 'NTF guides' : `${title} · NTF guides`;
   const desc = description || 'Guides for anaesthesia trainees and consultants at NTF: open how-to pages and members-only guides.';
   return `<!doctype html><html lang="en-GB" class="app" data-theme="light"><head><meta charset="utf-8">
@@ -62,8 +69,8 @@ export function layout(ctx, { title, body, back = false, description = '' }) {
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=1"><script src="/app.js?v=1" defer></script>
-</head><body class="app-body">${bar(ctx, { back })}
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=2"><script src="/app.js?v=2" defer></script>
+</head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main" id="main">${body}</main></body></html>`;
 }
 
@@ -90,19 +97,29 @@ export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canR
   const list = cards.map((p) => card(ctx, p, canRead(p), renderInline)).join('');
   return layout(ctx, {
     title: 'Guides',
-    body: `<h1 class="app-large-title">Guides</h1>${who}${introHtml}<ul class="guide-cards">${list}</ul>`,
+    body: `<h1 class="app-large-title">Guides</h1>${who}${introHtml}<ul class="guide-cards">${list}</ul>` +
+      (ctx.who ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : ''),
   });
 }
 
-export function pageView(ctx, { page, rev, renderMarkdown }) {
+export function pageView(ctx, { page, rev, renderMarkdown, editable = false, history = false, saved = false, restored = false, unchanged = false }) {
   const meta = rev && rev.at
     ? `<p class="guide-meta">Last changed ${esc(fmtDate(rev.at))} by ${esc(rev.author_name)}.</p>`
     : '';
-  const text = rev ? renderMarkdown(rev.body) : '<p>No text yet.</p>';
+  const editHref = editable ? `/${page.slug}/edit` : '';
+  const text = rev ? renderMarkdown(rev.body, { editHref }) : '<p>No text yet.</p>';
+  const notice = saved ? 'Saved.' : restored ? 'Restored. The old version is now the newest one; nothing was lost.' : unchanged ? 'Nothing changed, so nothing was saved.' : '';
+  const actions = [
+    editable ? `<a class="app-btn app-btn--outline app-btn--compact" href="${esc(editHref)}">Edit page</a>` : '',
+    history ? `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">History</a>` : '',
+  ].join('');
   return layout(ctx, {
     title: page.title,
     back: true,
-    body: `<h1 class="app-large-title">${esc(page.title)}</h1><article class="app-text guide-text">${text}</article>${meta}`,
+    body: `<h1 class="app-large-title">${esc(page.title)}</h1>` +
+      (notice ? `<p class="guide-notice" role="status"${saved || restored ? ' data-saved="1"' : ''}>${esc(notice)}</p>` : '') +
+      `<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>${meta}` +
+      (actions ? `<div class="app-btn-row guide-actions">${actions}</div>` : ''),
   });
 }
 
@@ -125,10 +142,148 @@ export function lockedView(ctx, { page }) {
   });
 }
 
-export function messageView(ctx, title, text) {
+export function messageView(ctx, title, text, link = null) {
+  const more = link ? `<div class="app-btn-stack"><a class="app-btn app-btn--outline" href="${esc(link.href)}">${esc(link.label)}</a></div>` : '';
   return layout(ctx, {
     title,
     back: true,
-    body: `<h1 class="app-large-title">${esc(title)}</h1><p class="app-text">${esc(text)}</p>`,
+    body: `<h1 class="app-large-title">${esc(title)}</h1><p class="app-text">${esc(text)}</p>${more}`,
+  });
+}
+
+// --- Editing -------------------------------------------------------------------------------------------------------
+
+const TOOLS = [
+  ['bold', 'Bold', '<path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/>'],
+  ['heading', 'Heading', '<path d="M6 4v16M18 4v16M6 12h12"/>'],
+  ['list', 'List', '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
+  ['link', 'Link', '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'],
+  ['table', 'Table', '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>'],
+];
+
+function toolbar() {
+  const btns = TOOLS.map(([cmd, label, path]) => `<button type="button" class="guide-tool" data-cmd="${cmd}" aria-label="${label}" title="${label}">` +
+    `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg></button>`).join('');
+  return `<div class="guide-toolbar" role="toolbar" aria-label="Formatting" hidden>${btns}</div>`;
+}
+
+function sectionLabel(text, section) {
+  if (section === null) return 'Whole page';
+  if (section === 0) return 'Top of the page';
+  const first = String(text).split(/\r\n?|\n/, 1)[0].replace(/^#+\s*/, '').replace(/\s*#+\s*$/, '');
+  return `Section: ${first}`;
+}
+
+// The edit form. `text` goes into the box as typed (escaped); the newline after <textarea> keeps a leading newline.
+function editForm(ctx, { page, text, section, baseRev, note }) {
+  const draftKey = `${page.slug}:${section === null ? 'all' : section}`;
+  return `<form method="post" action="/${esc(page.slug)}/edit" class="guide-edit" data-draft="${esc(draftKey)}" data-base="${esc(baseRev ?? '')}">
+<input type="hidden" name="section" value="${esc(section ?? '')}"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">
+${toolbar()}
+<label class="app-field"><span class="app-field-label">Text (Markdown: **bold**, ## heading, - list)</span>
+<textarea class="app-input guide-box" name="body" rows="16" autocapitalize="sentences" autocomplete="off" spellcheck="true">
+${esc(text)}</textarea></label>
+<label class="app-field"><span class="app-field-label">What you changed (optional)</span>
+<input class="app-input" type="text" name="note" maxlength="200" value="${esc(note)}" autocomplete="off" enterkeyhint="done"></label>
+<div class="app-btn-row guide-edit-actions"><button class="app-btn app-btn--primary" type="submit" name="action" value="save">Save</button>
+<button class="app-btn app-btn--outline" type="submit" name="action" value="preview">Preview</button>
+<a class="app-btn app-btn--plain" href="/${esc(page.slug)}">Cancel</a></div>
+<p class="guide-draft-note" hidden role="status">Your unsaved text from earlier in this tab was brought back.</p>
+</form>`;
+}
+
+export function editView(ctx, { page, text, section, baseRev, note, preview = '', error = '' }) {
+  return layout(ctx, {
+    title: `Edit ${page.title}`,
+    back: true, backHref: `/${page.slug}`, backLabel: page.title,
+    body: `<h1 class="app-large-title">Edit</h1><p class="guide-sub">${esc(page.title)} · ${esc(sectionLabel(text, section))}</p>` +
+      (error ? `<p class="guide-error" role="alert">${esc(error)}</p>` : '') +
+      editForm(ctx, { page, text, section, baseRev, note }) +
+      (preview ? `<section class="guide-preview" aria-label="Preview"><h2 class="app-section-header">Preview</h2><article class="app-text guide-text">${preview}</article></section>` : ''),
+  });
+}
+
+export function conflictView(ctx, { page, text, section, baseRev, note, newerText, yours, by, at }) {
+  const who = by ? `${esc(by)}, ${esc(fmtDateTime(at))}` : 'someone else';
+  const intro = yours === null
+    ? `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it. Nothing was overwritten. ` +
+      'Your text is in the box; the newer text is below it. Copy across what you need, then save again.</p>'
+    : `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it, and the part you edited moved. ` +
+      'Nothing was overwritten. The box now holds the newer page; your text is below it. Copy your changes in, then save.</p>';
+  const other = yours === null
+    ? `<section class="guide-other"><h2 class="app-section-header">The newer text</h2><textarea class="app-input guide-box" readonly rows="10">\n${esc(newerText)}</textarea></section>`
+    : `<section class="guide-other"><h2 class="app-section-header">Your text (not saved)</h2><textarea class="app-input guide-box" readonly rows="10">\n${esc(yours)}</textarea></section>`;
+  return layout(ctx, {
+    title: `Edit ${page.title}`,
+    back: true, backHref: `/${page.slug}`, backLabel: page.title,
+    body: `<h1 class="app-large-title">Edit</h1><p class="guide-sub">${esc(page.title)} · ${esc(sectionLabel(text, section))}</p>${intro}` +
+      editForm(ctx, { page, text, section, baseRev, note }).replace('class="guide-edit"', 'class="guide-edit" data-nodraft="1"') + other,
+  });
+}
+
+// --- History ------------------------------------------------------------------------------------------------------
+
+export function historyView(ctx, { page, list }) {
+  const rows = list.map((r, i) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(page.slug)}/rev/${r.id}"><span class="app-row-body">` +
+    `<span class="app-row-title">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${i === 0 ? ' · current' : ''}</span>` +
+    `<span class="app-row-sub">${r.note ? esc(r.note) : 'No note'}</span></span></a></li>`).join('');
+  return layout(ctx, {
+    title: `History of ${page.title}`,
+    back: true, backHref: `/${page.slug}`, backLabel: page.title,
+    body: `<h1 class="app-large-title">History</h1><p class="guide-sub">${esc(page.title)}. Nothing is ever deleted; restoring makes a new version.</p>` +
+      `<ul class="app-list">${rows || '<li class="app-row"><span class="app-row-body">No versions yet.</span></li>'}</ul>`,
+  });
+}
+
+function diffHtml(diff) {
+  if (!diff.some((d) => d.op === 'del' || d.op === 'ins')) return '<p class="app-text">No changes to the text.</p>';
+  const rows = diff.map((d) => {
+    if (d.op === 'fold') return `<div class="guide-diff-fold">${d.count} unchanged line${d.count === 1 ? '' : 's'}</div>`;
+    const tag = d.op === 'del' ? 'del' : d.op === 'ins' ? 'ins' : 'span';
+    const sign = d.op === 'del' ? '−' : d.op === 'ins' ? '+' : ' ';
+    return `<${tag} class="guide-diff-line is-${d.op}"><span class="guide-diff-sign" aria-hidden="true">${sign}</span>${esc(d.text) || ' '}</${tag}>`;
+  }).join('');
+  return `<div class="guide-diff">${rows}</div>`;
+}
+
+export function revisionView(ctx, { page, rev, prev, diff, rendered, current, editable }) {
+  const restore = editable && !current
+    ? `<div class="app-btn-row guide-actions"><a class="app-btn app-btn--outline app-btn--compact" href="/${esc(page.slug)}/rev/${rev.id}/restore">Restore this version</a></div>`
+    : '';
+  return layout(ctx, {
+    title: `Version of ${page.title}`,
+    back: true, backHref: `/${page.slug}/history`, backLabel: 'History',
+    body: `<h1 class="app-large-title">${esc(fmtDateTime(rev.at))}</h1>` +
+      `<p class="guide-sub">${esc(page.title)} · saved by ${esc(rev.author_name)}${current ? ' · current version' : ''}</p>` +
+      (rev.note ? `<p class="app-text guide-note">“${esc(rev.note)}”</p>` : '') +
+      `<h2 class="app-section-header">${prev ? `Changes since ${esc(fmtDateTime(prev.at))}` : 'First version'}</h2>${diffHtml(diff)}${restore}` +
+      `<details class="guide-whole"><summary>This version as a page</summary><article class="app-text guide-text">${rendered}</article></details>`,
+  });
+}
+
+export function restoreView(ctx, { page, rev, current, baseRev }) {
+  const body = current
+    ? '<p class="app-text">This is already the current version.</p>'
+    : `<p class="app-text">Restore the version of ${esc(fmtDateTime(rev.at))} by ${esc(rev.author_name)}? ` +
+      'It becomes the newest version; the present text stays in the history.</p>' +
+      `<form method="post" action="/${esc(page.slug)}/rev/${rev.id}/restore"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">` +
+      `<div class="app-btn-stack"><button class="app-btn app-btn--primary" type="submit">Restore</button>` +
+      `<a class="app-btn app-btn--plain" href="/${esc(page.slug)}/rev/${rev.id}">Cancel</a></div></form>`;
+  return layout(ctx, {
+    title: `Restore ${page.title}`,
+    back: true, backHref: `/${page.slug}/rev/${rev.id}`, backLabel: 'Version',
+    body: `<h1 class="app-large-title">Restore</h1><p class="guide-sub">${esc(page.title)}</p>${body}`,
+  });
+}
+
+export function changesView(ctx, { list }) {
+  const rows = list.map((r) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(r.slug)}/rev/${r.id}"><span class="app-row-body">` +
+    `<span class="app-row-title">${esc(r.title)}</span>` +
+    `<span class="app-row-sub">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${r.note ? ` · ${esc(r.note)}` : ''}</span></span></a></li>`).join('');
+  return layout(ctx, {
+    title: 'Recent changes',
+    back: true,
+    body: '<h1 class="app-large-title">Recent changes</h1><p class="guide-sub">The latest 50 saves on the guides you can read.</p>' +
+      `<ul class="app-list">${rows || '<li class="app-row"><span class="app-row-body">No changes yet.</span></li>'}</ul>`,
   });
 }

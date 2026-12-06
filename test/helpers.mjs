@@ -34,14 +34,24 @@ export function testEnv(over = {}) {
   return { DB: fakeD1(), ID: fakeId(), ID_ORIGIN: 'https://id.anantf.com', ...over };
 }
 
-export function req(path, { identity = 'signedout', method = 'GET', headers = {} } = {}) {
+export function req(path, { identity = 'signedout', method = 'GET', headers = {}, form = null } = {}) {
   const h = new Headers(headers);
   const c = cookieFor(identity);
   if (c) h.set('Cookie', c);
-  return new Request(`https://guides.anantf.com${path}`, { method, headers: h });
+  let body;
+  if (form) {
+    body = new URLSearchParams(form).toString();
+    h.set('Content-Type', 'application/x-www-form-urlencoded');
+    if (!h.has('Sec-Fetch-Site')) h.set('Sec-Fetch-Site', 'same-origin');
+  }
+  return new Request(`https://guides.anantf.com${path}`, { method, headers: h, body });
 }
 
-// Gives every page a current revision whose body (and note) carries an invented marker; returns slug -> marker.
+export const PRIVATE = 'private, no-store, no-transform';
+export const PUBLIC = 'public, no-cache, no-transform';
+
+// Gives every page two revisions whose body (and note and author name) carry an invented marker; the second is
+// current. Returns slug -> marker.
 export function plantMarkers(env) {
   const db = env.DB.raw;
   db.prepare("INSERT INTO pages (space, slug, title, summary, read_level, edit_level, position) VALUES " +
@@ -50,15 +60,26 @@ export function plantMarkers(env) {
   for (const p of db.prepare("SELECT id, slug FROM pages WHERE space = 'guides'").all()) {
     const marker = `ZQX${p.slug.replace(/-/g, '').toUpperCase()}MARK${p.id}`;
     markers[p.slug] = marker;
-    const body = `# Heading ${marker}\n\nSome invented text ${marker} with a [link](https://example.com/${marker}).\n\n` +
-      `| a | b |\n|---|---|\n| ${marker} | 2 |\n`;
-    const r = db.prepare('INSERT INTO revisions (page, body, author, author_name, at, note) VALUES (?, ?, 1, ?, ?, ?)')
-      .run(p.id, body, `Author ${marker}`, Date.now(), `note ${marker}`);
-    db.prepare('UPDATE pages SET current_rev = ? WHERE id = ?').run(Number(r.lastInsertRowid), p.id);
+    for (const v of ['OLD', 'NEW']) {
+      const body = `# Heading ${marker}\n\nSome invented ${v} text ${marker} with a [link](https://example.com/${marker}).\n\n` +
+        `## Part ${marker}\n\n| a | b |\n|---|---|\n| ${marker} | ${v} |\n`;
+      const r = db.prepare('INSERT INTO revisions (page, body, author, author_name, at, note) VALUES (?, ?, 1, ?, ?, ?)')
+        .run(p.id, body, `Author ${marker}`, Date.now(), `note ${v} ${marker}`);
+      db.prepare('UPDATE pages SET current_rev = ? WHERE id = ?').run(Number(r.lastInsertRowid), p.id);
+    }
   }
   return markers;
 }
 
+// slug -> [revision ids], oldest first.
+export function revisionsOf(env) {
+  const out = {};
+  for (const r of env.DB.raw.prepare("SELECT p.slug, r.id FROM revisions r JOIN pages p ON p.id = r.page ORDER BY r.id").all()) {
+    (out[r.slug] ||= []).push(r.id);
+  }
+  return out;
+}
+
 export function pagesOf(env) {
-  return env.DB.raw.prepare("SELECT slug, read_level FROM pages WHERE space = 'guides'").all();
+  return env.DB.raw.prepare("SELECT slug, read_level, edit_level FROM pages WHERE space = 'guides'").all();
 }

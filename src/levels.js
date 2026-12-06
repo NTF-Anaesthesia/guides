@@ -29,8 +29,23 @@ export function canRead(who, page) {
   return viewerRank(who) >= levelRank(page.read_level);
 }
 
+// Locked pages: whoever can read them (and is at the page's edit level, which the seed sets to the read level).
+// Open pages: consultant level and admins only.
 export function canEdit(who, page) {
-  return !!who && viewerRank(who) >= Math.max(0, levelRank(page.edit_level));
+  if (!who || !canRead(who, page)) return false;
+  const rank = viewerRank(who);
+  if (!isLocked(page) && rank < LEVEL_RANK.consultant) return false;
+  return rank >= Math.max(0, levelRank(page.edit_level));
+}
+
+// History, diffs and Recent changes show who saved what: for signed-in readers of the page only.
+export function canSeeHistory(who, page) {
+  return !!who && canRead(who, page);
+}
+
+// The page levels this viewer may read (for filtering lists in the database).
+export function readableLevels(who) {
+  return Object.keys(LEVEL_RANK).filter((l) => viewerRank(who) >= LEVEL_RANK[l]);
 }
 
 export function isLocked(page) {

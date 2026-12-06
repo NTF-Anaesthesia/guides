@@ -37,13 +37,41 @@ for (const who of Object.keys(RANK)) {
     const hasText = text.includes('class="app-text guide-text"');
     ok(r.status === (readable ? 200 : 403) && hasText === readable, `${who}: /${slug} ${r.status}, text ${hasText ? 'shown' : 'withheld'}`);
     if (need >= 0) {
-      ok(r.headers.get('Cache-Control') === 'private, no-store' && r.headers.get('X-Robots-Tag') === 'noindex',
+      ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex',
         `${who}: /${slug} private, no-store, noindex`);
     }
   }
 }
 const post = await fetch(`${base}/ac`, { method: 'POST', redirect: 'manual' });
 ok(post.status === 405, `POST /ac is refused (${post.status})`);
+
+// Editing (S5): who gets the edit form and the history; a cross-site save is refused; a preview is drawn by the server.
+const EDIT = { signedout: [], none: [], resident: ['resident'], senior: ['resident', 'senior-resident'],
+  consultant: ['leave-and-call', 'baby-mo', 'resident', 'senior-resident', 'ac'], admin: ['leave-and-call', 'baby-mo', 'resident', 'senior-resident', 'ac'] };
+for (const who of Object.keys(RANK)) {
+  const cookie = await cookieFor(who);
+  const headers = cookie ? { Cookie: cookie } : {};
+  for (const slug of Object.keys(PAGES)) {
+    const r = await fetch(`${base}/${slug}/edit`, { headers, redirect: 'manual' });
+    const may = EDIT[who].includes(slug);
+    const text = await r.text();
+    ok(r.status === (may ? 200 : 403) && text.includes('name="body"') === may, `${who}: /${slug}/edit ${r.status}`);
+    const h = await fetch(`${base}/${slug}/history`, { headers, redirect: 'manual' });
+    const seen = who !== 'signedout' && RANK[who] >= PAGES[slug];
+    ok(h.status === (seen ? 200 : 403), `${who}: /${slug}/history ${h.status}`);
+    ok(h.headers.get('Cache-Control') === 'private, no-store, no-transform', `${who}: /${slug}/history private`);
+  }
+  if (who === 'resident') {
+    const form = new URLSearchParams({ body: '**hi**', section: '', base_rev: '1', action: 'preview' }).toString();
+    const type = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    const cross = await fetch(`${base}/resident/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: 'https://example.com' }, redirect: 'manual' });
+    ok(cross.status === 403, `resident: cross-site POST refused (${cross.status})`);
+    const same = await fetch(`${base}/resident/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: base }, redirect: 'manual' });
+    ok(same.status === 200 && (await same.text()).includes('<strong>hi</strong>'), `resident: preview drawn by the server (${same.status})`);
+  }
+  const ch = await fetch(`${base}/changes`, { headers, redirect: 'manual' });
+  ok(ch.status === (who === 'signedout' ? 403 : 200), `${who}: /changes ${ch.status}`);
+}
 for (const f of ['/app.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/og.png', '/sw.js']) {
   const r = await fetch(`${base}${f}`);
   ok(r.status === 200, `${f} ${r.status}`);

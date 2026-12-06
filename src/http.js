@@ -20,7 +20,8 @@ export function esc(s) {
 export function headers({ private: priv = true, type = 'text/html; charset=utf-8', cookies = [] } = {}) {
   const h = new Headers({
     'Content-Type': type,
-    'Cache-Control': priv ? 'private, no-store' : 'public, no-cache',
+    // no-transform: Cloudflare then injects no Web Analytics beacon (which the CSP would block, a console error).
+    'Cache-Control': priv ? 'private, no-store, no-transform' : 'public, no-cache, no-transform',
     'X-Robots-Tag': 'noindex',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Content-Type-Options': 'nosniff',
@@ -36,5 +37,5 @@ export function html(body, { status = 200, private: priv = true, cookies = [] } 
 }
 
 export function redirect(location, status = 302) {
-  return new Response(null, { status, headers: { Location: location, 'Cache-Control': 'private, no-store' } });
+  return new Response(null, { status, headers: { Location: location, 'Cache-Control': 'private, no-store, no-transform' } });
 }
