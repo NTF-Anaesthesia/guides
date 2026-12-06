@@ -31,6 +31,13 @@ export function headingId(text, used, counts = new Map()) {
   return id;
 }
 
+function headingWords(inline) {
+  const parts = (inline.children || []).map((c) => (c.type === 'text' || c.type === 'code_inline' ? c.content
+    : c.type === 'softbreak' || c.type === 'hardbreak' ? ' ' : ''));
+  const words = parts.join('').slice(0, 400).replace(/\s+/g, ' ').trim().slice(0, 120);
+  return words || inline.content.slice(0, 400).replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
 function make() {
   const md = new MarkdownIt('default', { html: false, linkify: true, typographer: false, breaks: false });
   md.disable(['image']);
@@ -47,12 +54,12 @@ function make() {
         // Top-level headings are the editable sections (numbered as in sections.js).
         if (t[i].level === 0 && t[i].map && t[i + 2] && t[i + 2].type === 'heading_close') {
           section += 1;
-          t[i + 2].meta = { ...(t[i + 2].meta || {}), section };
-          // The contents list (plain words of the heading; the caller escapes them).
+          // Plain words of the heading (a line break inside it counts as a space), for the contents list and the
+          // pencil's name. Whoever puts them into HTML escapes them.
+          const words = headingWords(t[i + 1]);
+          t[i + 2].meta = { ...(t[i + 2].meta || {}), section, words };
           if (Array.isArray(state.env && state.env.toc)) {
-            const words = (t[i + 1].children || []).filter((c) => c.type === 'text' || c.type === 'code_inline')
-              .map((c) => c.content).join('').trim().slice(0, 120);
-            state.env.toc.push({ depth: Number(t[i].tag.slice(1)), id, text: words || t[i + 1].content.trim().slice(0, 120) });
+            state.env.toc.push({ depth: Number(t[i].tag.slice(1)), id, text: words });
           }
         }
       }
@@ -77,7 +84,10 @@ function make() {
     const n = tokens[idx].meta && tokens[idx].meta.section;
     if (!env || !env.editHref || !n) return self.renderToken(tokens, idx, options);
     const href = md.utils.escapeHtml(`${env.editHref}?section=${n}`);
-    return `<a class="guide-pencil" href="${href}" aria-label="Edit this section" title="Edit this section">${PENCIL}</a>` +
+    // Named after its own section, so a list of links read aloud tells the pencils apart.
+    const words = tokens[idx].meta.words;
+    const name = md.utils.escapeHtml(words ? `Edit section: ${words}` : 'Edit this section');
+    return `<a class="guide-pencil" href="${href}" aria-label="${name}" title="${name}">${PENCIL}</a>` +
       self.renderToken(tokens, idx, options);
   };
   return md;

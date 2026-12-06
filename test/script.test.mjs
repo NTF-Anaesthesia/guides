@@ -42,8 +42,9 @@ function load(storage, page = {}) {
   if (page.form) {
     box = el({ value: page.form.text, defaultValue: page.form.text });
     base = el({ value: page.form.base, defaultValue: page.form.base });
-    discard = el({ matches: () => false });
-    note = el({ hidden: true, querySelector: () => discard });
+    discard = el({ matches: () => false, textContent: 'Throw it away' });
+    const words = el({ textContent: 'Your unsaved text from earlier in this tab was brought back.' });
+    note = el({ hidden: true, words, querySelector: (sel) => ({ '[data-discard]': discard, '[data-draft-text]': words })[sel] ?? null });
     form = el({ dataset: { draft: page.form.draft } });
     form.querySelector = (sel) => ({
       'textarea[name="body"]': box, 'input[name="base_rev"]': base, '.guide-draft-note': note,
@@ -51,9 +52,10 @@ function load(storage, page = {}) {
     })[sel] ?? null;
   }
   const notice = page.notice
-    ? el({ dataset: { slug: page.notice.slug, ...(page.notice.done ? { done: '1' } : {}) } })
+    ? el({ textContent: 'Saved.', dataset: { slug: page.notice.slug, ...(page.notice.done ? { done: '1' } : {}) } })
     : null;
   const docHandlers = {};
+  const timers = [];
   const document = {
     body: { dataset: { member: page.member || '' } },
     addEventListener(type, fn) { (docHandlers[type] ||= []).push(fn); },
@@ -73,12 +75,14 @@ function load(storage, page = {}) {
     location: { href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, hash: url.hash },
     history: { state: null, replaceState(s, t, u) { replaced.push(u); } },
     addEventListener() {},
+    setTimeout: (fn) => { timers.push(fn); },
     sessionStorage: storage,
   };
   ctx.window = ctx;
   vm.runInNewContext(SCRIPT, ctx);
   const click = (a) => { for (const fn of docHandlers.click || []) fn({ target: a }); for (const fn of a.handlers.click || []) fn({ target: a }); };
-  return { box, base, note, form, discard, links, replaced, click };
+  const tick = () => { while (timers.length) timers.shift()(); };
+  return { box, base, note, form, discard, links, replaced, click, notice, tick };
 }
 
 const KEY = 'guides-draft:7:resident:2';
@@ -160,6 +164,36 @@ test('"Throw it away" drops the brought-back text and puts the saved text back',
   p.discard.fire('click');
   assert.equal(p.box.value, 'server text');
   assert.equal(p.base.value, '5');
-  assert.equal(p.note.hidden, true);
   assert.equal(s.getItem(KEY), null);
+});
+
+test('"Throw it away" can be undone with the same button until he types; the button stays (so does the focus)', () => {
+  const s = new FakeStorage({ [KEY]: draft('old typed', '4') });
+  const p = load(s, { member: '7', form: { draft: 'resident:2', text: 'server text', base: '5' } });
+  p.discard.fire('click');
+  assert.equal(p.note.hidden, false, 'the note and its button stay, so the focus is not lost');
+  assert.equal(p.discard.textContent, 'Bring it back');
+  p.discard.fire('click');
+  assert.equal(p.box.value, 'old typed');
+  assert.equal(p.base.value, '4');
+  assert.equal(JSON.parse(s.getItem(KEY)).text, 'old typed', 'kept again');
+  assert.equal(p.discard.textContent, 'Throw it away');
+  // Thrown away, then he types: the put-away copy goes and the note hides.
+  p.discard.fire('click');
+  p.box.value = 'server text plus ZZ';
+  p.box.fire('input');
+  assert.equal(p.note.hidden, true);
+  assert.equal(JSON.parse(s.getItem(KEY)).text, 'server text plus ZZ');
+});
+
+test('the notice and the brought-back note are put into their live regions after the page loads', () => {
+  const s = new FakeStorage({ [KEY]: draft('old typed', '4') });
+  const p = load(s, { member: '7', form: { draft: 'resident:2', text: 'server text', base: '5' } });
+  assert.equal(p.note.words.textContent, '', 'empty at load');
+  p.tick();
+  assert.match(p.note.words.textContent, /brought back/);
+  const q = load(new FakeStorage(), { member: '7', url: 'https://guides.anantf.com/resident?saved=9', notice: { slug: 'resident', done: true } });
+  assert.equal(q.notice.textContent, '');
+  q.tick();
+  assert.equal(q.notice.textContent, 'Saved.');
 });

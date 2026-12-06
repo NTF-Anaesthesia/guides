@@ -70,13 +70,24 @@ export function replaceSection(body, n, replacement) {
   return text.slice(0, s.start) + next + text.slice(s.end);
 }
 
+const firstLine = (s) => s.split(/\r\n?|\n/, 1)[0].trim();
+// How many sections of body start with this heading line.
+const countHeading = (body, line) => listSections(body).filter((x) => firstLine(String(body).slice(x.start, x.end)) === line).length;
+
 // Find, in a newer text, the section that has the same heading line as section n of an older text.
 export function matchSection(oldBody, n, newBody) {
   if (n === 0) return 0;
   const old = getSection(oldBody, n);
   if (!old) return null;
-  const firstLine = (s) => s.split(/\r\n?|\n/, 1)[0].trim();
   const want = firstLine(old.text);
   const hits = listSections(newBody).filter((x) => firstLine(String(newBody).slice(x.start, x.end)) === want);
   return hits.length === 1 ? hits[0].n : null;
+}
+
+// True if section n's heading line appears on no other section of body (section 0, the text above the first heading,
+// is always one of a kind).
+export function headingIsUnique(body, n) {
+  if (n === 0) return true;
+  const s = getSection(body, n);
+  return !!s && countHeading(body, firstLine(s.text)) === 1;
 }
