@@ -1,4 +1,4 @@
-# <app>: notes
+# guides: notes
 
 Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotchas, why something is the way it is) go here.
 
