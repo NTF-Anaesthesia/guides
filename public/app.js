@@ -91,8 +91,29 @@ document.addEventListener('click', (e) => {
   if (a) a.href = withHash(a.getAttribute('href'));
 }, true);
 
+// Back to a page kept whole by the browser (Safari keeps even private, no-store pages in its back/forward cache): no
+// script runs again, so a signed-in page could show after Sign out with nothing checking it. Any page drawn for a
+// member is loaded afresh instead; unsaved text comes back from this tab's storage.
+addEventListener('pageshow', (e) => { if (e && e.persisted && member) location.reload(); });
+
 const form = document.querySelector('form.guide-edit');
 if (form && member) {
+  // Offline (the browser is sure of it): send nothing, say so, keep the text. Runs before the handlers below, so no
+  // save is marked as sent. The text is already kept in this tab by the input handler.
+  form.addEventListener('submit', (e) => {
+    if (navigator.onLine !== false) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    let msg = form.querySelector('.guide-offline');
+    if (!msg) {
+      msg = document.createElement('p');
+      msg.className = 'guide-error guide-offline';
+      msg.setAttribute('role', 'alert');
+      form.prepend(msg);
+    }
+    say(msg, 'You are offline, so nothing was sent. Your text is kept in this tab: tap Save again when you are back online.');
+  });
+
   const box = form.querySelector('textarea[name="body"]');
   const base = form.querySelector('input[name="base_rev"]');
   const key = `${PREFIX}${member}:${form.dataset.draft}`;

@@ -8,7 +8,7 @@ import {
 } from './store.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
 import { renderInline, renderMarkdown, sectionAnchor } from './render.js';
-import { getSection, headingIsUnique, listSections, matchSection, replaceSection } from './sections.js';
+import { findSection, getSection, headingIsUnique, listSections, replaceSection } from './sections.js';
 import { foldDiff, lineDiff } from './diff.js';
 import {
   changesView, conflictView, editView, fmtDateTime, historyView, homeView, lockedView, messageView, pageView,
@@ -57,7 +57,10 @@ async function identify(request, env) {
   const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), limit); });
   try {
     const r = await Promise.race([env.ID.sessionAndCookie(cookie), late]);
-    return { who: (r && r.who) || null, setCookie: (r && r.setCookie) || null };
+    // Anything but { who: <member or null>, setCookie? } is a failed check, never "signed out".
+    if (!r || typeof r !== 'object' || !Object.hasOwn(r, 'who') || (r.who !== null && typeof r.who !== 'object')
+      || (r.setCookie != null && typeof r.setCookie !== 'string')) throw new Error('unexpected answer');
+    return { who: r.who || null, setCookie: r.setCookie || null };
   } finally {
     clearTimeout(timer);
   }
@@ -115,14 +118,26 @@ async function answer(request, env) {
     return await found.handler(ctx, env, params);
   } catch (e) {
     console.error('guides: error', e && e.message);
-    return html(messageView(ctx, 'Error', 'Something went wrong. Please try again.'), { status: 500, cookies: [ctx.setCookie] });
+    return html(messageView(ctx, 'Error', `Something went wrong. Please try again.${keptNote(ctx)}`, editLink(ctx)), { status: 500, cookies: [ctx.setCookie] });
   }
 }
 
 const reply = (ctx, body, opts = {}) => html(body, { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) });
 
 function idDownView(ctx) {
-  return html(messageView(ctx, 'Try again', 'The sign-in check did not answer. Please try again in a minute.'), { status: 503 });
+  ctx.idFailed = true; // no Sign in link in the bar: he may well be signed in
+  return html(messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
+}
+
+// After a refused or failed Save (or Restore): say that nothing changed and where his text is.
+const keptNote = (ctx) => (ctx.request.method === 'POST' ? ' Nothing was saved. Your text is kept in this tab; go Back to get it.' : '');
+// Back to the edit page of a failed Save (the form's own address, which carries the section).
+function editLink(ctx) {
+  if (ctx.request.method !== 'POST') return null;
+  const m = new URL(ctx.url).pathname.match(/^\/([a-z0-9][a-z0-9-]{0,63})\/edit$/);
+  if (!m) return null;
+  const s = parseSection(ctx.query.get('section'));
+  return { href: `/${m[1]}/edit${s === null || Number.isNaN(s) ? '' : `?section=${s}`}`, label: 'Back to the editor' };
 }
 
 // The notice after a save or restore (the page script clears the saved draft when it sees data-slug on it). Only for
@@ -155,7 +170,7 @@ async function readablePage(ctx, env, slug) {
   if (!canRead(ctx.who, meta)) {
     // Signed in, but the check failed: we cannot tell whether this reader may see it, so ask to try again.
     if (ctx.idDown) return { res: idDownView(ctx) };
-    return { res: reply(ctx, lockedView(ctx, { page: meta }), { status: 403 }) };
+    return { res: reply(ctx, lockedView(ctx, { page: meta, kept: keptNote(ctx).trim() }), { status: 403 }) };
   }
   return { meta };
 }
@@ -165,7 +180,7 @@ function notAllowed(ctx, meta, text) {
   const link = ctx.who
     ? { href: `/${meta.slug}`, label: meta.title }
     : { href: signInUrl(ctx), label: 'Sign in with Google', primary: true };
-  return reply(ctx, messageView(ctx, 'Not allowed', text, link), { status: 403 });
+  return reply(ctx, messageView(ctx, 'Not allowed', `${text}${keptNote(ctx)}`, link), { status: 403 });
 }
 
 async function page(ctx, env, { slug }) {
@@ -249,7 +264,7 @@ async function changeGuard(ctx, env, slug) {
   if (!canEdit(ctx.who, meta)) return { res: notAllowed(ctx, meta, editRefusal(ctx, meta)) };
   if (!sameOrigin(ctx)) return { res: notAllowed(ctx, meta, 'That request did not come from this site.') };
   const { form, tooBig, bad } = await readForm(ctx);
-  if (tooBig) return { res: reply(ctx, messageView(ctx, 'Too long', 'That is more than a page can hold (90 KB).'), { status: 413 }) };
+  if (tooBig) return { res: reply(ctx, messageView(ctx, 'Too long', `That is more than a page can hold (90 KB).${keptNote(ctx)}`, editLink(ctx)), { status: 413 }) };
   if (bad) return { res: reply(ctx, messageView(ctx, 'Not allowed', 'That request was not a form from this site.'), { status: 400 }) };
   return { meta, form };
 }
@@ -321,10 +336,9 @@ async function untouchedSection(env, meta, baseRev, section, current) {
   if (section === null || !baseRev) return null;
   const base = await getRevision(env.DB, meta, baseRev);
   if (!base) return null;
-  // A heading that repeats in the version he opened cannot say which of the twins is his (the other person may have
-  // deleted one): ask rather than guess.
-  if (!headingIsUnique(base.body, section)) return null;
-  const m = matchSection(base.body, section, current);
+  // A heading that repeats in the version he opened is found by number only while the page's headings are as they
+  // were (the other person may have deleted one twin): otherwise ask rather than guess.
+  const m = findSection(base.body, section, current);
   if (m === null) return null;
   const was = getSection(base.body, section);
   const now = getSection(current, m);
@@ -340,9 +354,10 @@ async function conflict(ctx, env, meta, { text, section, baseRev, note, rev }) {
   if (section === null) {
     view = { text, section: null, newerText: newer, yours: null };
   } else {
-    const m = base ? matchSection(base.body, section, newer) : null;
+    const m = base ? findSection(base.body, section, newer) : null;
     view = m === null
-      ? { text: newer, section: null, newerText: null, yours: text } // the section moved or went: edit the whole page
+      // the section moved or went (or its repeated heading cannot be told apart): edit the whole page
+      ? { text: newer, section: null, newerText: null, yours: text, twin: !!base && !headingIsUnique(base.body, section) }
       : { text, section: m, newerText: getSection(newer, m).text, yours: null };
   }
   return reply(ctx, conflictView(ctx, {
@@ -362,7 +377,7 @@ async function history(ctx, env, { slug }) {
   const rows = await listRevisions(env.DB, meta, { before, limit: HISTORY_PAGE + 1 });
   const list = rows.slice(0, HISTORY_PAGE);
   const older = rows.length > HISTORY_PAGE ? list[list.length - 1].id : null;
-  return reply(ctx, historyView(ctx, { page: meta, list, older, newest: before === null }));
+  return reply(ctx, historyView(ctx, { page: meta, list, older, newest: before === null, before }));
 }
 
 async function loadRevision(ctx, env, slug, id, { needEdit = false } = {}) {
@@ -382,7 +397,7 @@ async function revision(ctx, env, { slug, rev: id }) {
   const diff = foldDiff(lineDiff(prev ? prev.body : '', rev.body));
   return reply(ctx, revisionView(ctx, {
     page: meta, rev, prev, diff, rendered: renderMarkdown(rev.body),
-    current: rev.id === meta.current_rev, editable: canEdit(ctx.who, meta),
+    current: rev.id === meta.current_rev, editable: canEdit(ctx.who, meta), before: intOrNull(ctx.query.get('before')),
   }));
 }
 

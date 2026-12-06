@@ -12,6 +12,11 @@
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: fourth review: a locked card's Sign in returns to that guide; a section save on a page with a repeated
+  heading goes through when the headings are unchanged; return addresses echo only the section and history page;
+  failed saves say nothing was saved and the text is kept; a signed-in page is reloaded on Back after Sign out
+  (Safari); Save while offline says so; odd sign-in answers count as a failed check; history paging edges; timed
+  tests' ceiling under the CPU cap.
 - 7 Dec 2026: third review: timed tests steady on slow runners (main was red); a section save on a page with two
   identical headings now asks instead of guessing; "Throw it away" can be undone; "Saved." no longer comes back after
   sign-in; pages go out gzip-compressed; history in pages of 100; pencils named after their section; screen-reader
