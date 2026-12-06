@@ -1,14 +1,16 @@
 // The only script on guides.anantf.com. Installable, never prompted. On edit pages: the small toolbar and the
 // unsaved-text keeper. It never turns Markdown into HTML (the Worker draws every preview). Unsaved text lives in this
-// tab's sessionStorage only, keyed to the signed-in member. It is cleared when a different member is signed in, on
-// the Sign out link, and once the Worker confirms the save ("Saved." on the next page). It is kept through a page
-// where nobody is signed in (a session that ran out while typing), so it comes back after signing in again.
+// tab's sessionStorage only, keyed to the signed-in member. It is cleared when a different member is signed in, on the
+// first page with nobody signed in after Sign out was tapped (not on the tap itself, so cancelling keeps it), and once
+// the Worker confirms the save just sent ("Saved." on the very next page). It is kept through a page where nobody is
+// signed in without a Sign out (a session that ran out while typing), so it comes back after signing in again.
 addEventListener('beforeinstallprompt', (e) => e.preventDefault());
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS press states
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 const PREFIX = 'guides-draft:';
-const PENDING = 'guides-pending'; // the draft key of a save sent and not yet confirmed
+const PENDING = 'guides-pending'; // the draft key of a save sent, read (and dropped) by the very next page
+const SIGNOUT = 'guides-signout'; // Sign out was tapped in this tab
 const member = document.body ? document.body.dataset.member || '' : '';
 
 function store() {
@@ -24,18 +26,58 @@ function clearDrafts(keep) {
   }
 }
 
-// Drafts of anyone but the member signed in now go. Signed out: keep them (cleared by the Sign out link instead).
-if (member) clearDrafts(member);
-for (const a of document.querySelectorAll('a[href*="/signout"]')) a.addEventListener('click', () => clearDrafts(null));
-
-// The save went through: its draft is done.
-const done = document.querySelector('.guide-notice[data-slug]');
-if (done && member) {
+{
   const s = store();
+  // After a tap on Sign out (or "Use another Google account"): a page with nobody signed in means it went through.
+  if (s && s.getItem(SIGNOUT)) {
+    if (!member) clearDrafts(null);
+    s.removeItem(SIGNOUT);
+  }
+  // Drafts of anyone but the member signed in now go.
+  if (member) clearDrafts(member);
+
+  // The page right after a Save: if it says the save went through (or had nothing to save) for that page, its draft is
+  // done. Any other page (a refused save, a later visit) only drops the mark, so a later "Saved." never clears it.
   const pending = s && s.getItem(PENDING);
-  if (pending && pending.startsWith(`${PREFIX}${member}:${done.dataset.slug}:`)) s.removeItem(pending);
   if (s) s.removeItem(PENDING);
+  const done = document.querySelector('.guide-notice[data-done]');
+  if (done && member && pending && pending.startsWith(`${PREFIX}${member}:${done.dataset.slug}:`)) s.removeItem(pending);
 }
+
+// "Saved." and friends say it once: take the notice out of the address (a reload or a copied link would repeat it).
+if (document.querySelector('.guide-notice') && location.search) {
+  try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* old browser: leave it */ }
+}
+
+for (const a of document.querySelectorAll('a[href*="/signout"]')) {
+  a.addEventListener('click', () => { try { store().setItem(SIGNOUT, '1'); } catch { /* no storage */ } });
+}
+
+// The server never sees the #section of the address, so sign-in links add it to their way back (inside the inner
+// sign-in of "Use another Google account" too): a shared link to a heading in a locked guide lands at that heading.
+function withHash(href) {
+  const h = location.hash;
+  if (!h || h.length < 2) return href;
+  try {
+    const u = new URL(href, location.href);
+    const back = u.searchParams.get('return');
+    if (!back) return href;
+    const r = new URL(back);
+    let target = r;
+    if (r.pathname === '/signin' && r.searchParams.get('return')) target = new URL(r.searchParams.get('return'));
+    if (target.origin !== location.origin) return href;
+    target.hash = h;
+    if (target !== r) r.searchParams.set('return', target.href);
+    u.searchParams.set('return', r.href);
+    return u.href;
+  } catch {
+    return href;
+  }
+}
+document.addEventListener('click', (e) => {
+  const a = e.target && e.target.closest ? e.target.closest('a[href*="/signin"], a[href*="/signout"]') : null;
+  if (a) a.href = withHash(a.getAttribute('href'));
+}, true);
 
 const form = document.querySelector('form.guide-edit');
 if (form && member) {
@@ -50,11 +92,21 @@ if (form && member) {
     let saved = null;
     try { saved = JSON.parse(s.getItem(key) || 'null'); } catch { saved = null; }
     const fresh = !form.dataset.nodraft && !document.querySelector('.guide-preview, .guide-error');
+    const note = form.querySelector('.guide-draft-note');
     if (saved && typeof saved.text === 'string' && saved.text !== box.value && fresh) {
       box.value = saved.text;
       if (base && saved.base) base.value = saved.base;
-      const note = form.querySelector('.guide-draft-note');
       if (note) note.hidden = false;
+    }
+    // "Throw it away": back to the text as saved on the site, and the kept copy goes.
+    const discard = note && note.querySelector('[data-discard]');
+    if (discard) {
+      discard.addEventListener('click', () => {
+        s.removeItem(key);
+        box.value = box.defaultValue;
+        if (base) base.value = base.defaultValue;
+        note.hidden = true;
+      });
     }
     const keep = () => {
       try { s.setItem(key, JSON.stringify({ text: box.value, base: base ? base.value : '' })); } catch { /* full: skip */ }

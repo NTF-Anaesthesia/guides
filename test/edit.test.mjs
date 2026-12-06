@@ -116,7 +116,7 @@ test('section edit through the site: only that section changes; author, note and
   const res = await post(env, '/resident/edit', 'resident', { body: '## Alpha child\r\n\r\nRewritten.\r\n\r\n', section: '2', base_rev: String(base), note: 'tidy\nup', action: 'save' });
   assert.equal(res.status, 303);
   const now = await current(env, 'resident');
-  assert.match(res.headers.get('Location'), new RegExp(`/resident\\?saved=${now.id}$`));
+  assert.match(res.headers.get('Location'), new RegExp(`/resident\\?saved=${now.id}#alpha-child$`));
   assert.equal(now.body, PAGE.replace(getSection(PAGE, 2).text, '## Alpha child\n\nRewritten.\n\n'));
   assert.equal(now.author_name, 'Ravi Kumar');
   assert.equal(now.note, 'tidy up');
@@ -126,13 +126,14 @@ test('section edit through the site: only that section changes; author, note and
 test('a stale save is refused; the text is kept and shown with the newer one', async () => {
   const env = testEnv();
   const base = setBody(env, 'senior-resident', PAGE);
-  const newer = setBody(env, 'senior-resident', `Added on top.\n\n${PAGE}`);
+  // Someone else changed the same section (a change elsewhere on the page would be merged, see review2.test.mjs).
+  const newer = setBody(env, 'senior-resident', `Added on top.\n\n${PAGE.replace('Gamma text with', 'Gamma text, edited, with')}`);
   const mine = '# Gamma #\nMy own words ZZMINE\n';
   const res = await post(env, '/senior-resident/edit', 'senior', { body: mine, section: '4', base_rev: String(base), action: 'save' });
   assert.equal(res.status, 409);
   const html = await res.text();
   assert.ok(html.includes('ZZMINE'));
-  assert.ok(html.includes('Gamma text with trailing spaces'));
+  assert.ok(html.includes('Gamma text, edited, with trailing spaces'));
   assert.ok(html.includes(`name="base_rev" value="${newer}"`));
   assert.ok(html.includes('name="section" value="4"'));
   assert.equal((await current(env, 'senior-resident')).id, newer);

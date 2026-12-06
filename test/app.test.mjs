@@ -34,7 +34,7 @@ test('home: a senior resident sees who can add them to the AC guide only', async
 test('home: signed in but not added sees all three locked with who can add them', async () => {
   const env = testEnv();
   const body = await (await handle(req('/', { identity: 'none' }), env)).text();
-  assert.ok(body.includes(', not yet added.'));
+  assert.ok(body.includes(', not a member yet.'));
   assert.equal((body.match(/is-locked/g) || []).length, 3);
   assert.ok(body.includes('Any member (resident or above) or an admin can add you.'));
 });

@@ -11,7 +11,7 @@ export const LEVEL_LABEL = {
   consultant: 'Consultants (AC and above)',
 };
 
-const MEMBER_LEVEL_LABEL = { none: 'not yet added', resident: 'Resident', senior: 'Senior resident', consultant: 'Consultant' };
+const MEMBER_LEVEL_LABEL = { none: 'not a member yet', resident: 'Resident', senior: 'Senior resident', consultant: 'Consultant' };
 
 export function viewerRank(who) {
   if (!who) return -1;

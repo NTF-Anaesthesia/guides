@@ -12,6 +12,11 @@
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: second review: markdown-it 14.3.3 (slow-input advisories) and a 1 s CPU cap; a refused save's draft
+  is no longer cleared by a later "Saved."; Sign out clears drafts only once it went through; saves on different
+  sections no longer show a false conflict; back at the section after Save or Cancel; contents list on long guides;
+  preview scrolled into view; "Saved." leaves the address; shared links to a heading survive sign-in; plainer level
+  none wording; a link back to anantf.com on the home page.
 - 7 Dec 2026: review fixes: editor names shown only to members who may see the history (the date to everyone);
   level none no longer opens History or Recent changes; HEAD answered like GET; open pages still open when the
   sign-in check is down; unsaved text kept through a failed save; section saves that would break the next heading
