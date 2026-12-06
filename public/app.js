@@ -101,9 +101,10 @@ function apply(box, cmd) {
     }).join('\n');
     replace(box, from, b, out, from + out.length);
   } else if (cmd === 'table') {
-    const before = a > 0 && v[a - 1] !== '\n' ? '\n\n' : (a > 1 && v[a - 2] !== '\n' ? '\n' : '');
+    // Inserted after the selection (never over it), on its own lines.
+    const before = b > 0 && v[b - 1] !== '\n' ? '\n\n' : (b > 1 && v[b - 2] !== '\n' ? '\n' : '');
     const t = `${before}| Column 1 | Column 2 |\n|---|---|\n| | |\n`;
-    const cell = a + before.length + t.slice(before.length).indexOf('| |') + 2;
-    replace(box, a, b, t, cell);
+    const cell = b + t.lastIndexOf('| |') + 2;
+    replace(box, b, b, t, cell);
   }
 }

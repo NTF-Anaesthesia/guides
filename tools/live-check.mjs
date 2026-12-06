@@ -34,7 +34,7 @@ for (const who of Object.keys(RANK)) {
     const r = await fetch(`${base}/${slug}`, { headers, redirect: 'manual' });
     const text = await r.text();
     const readable = RANK[who] >= need;
-    const hasText = text.includes('class="app-text guide-text"');
+    const hasText = text.includes('class="app-text guide-text');
     ok(r.status === (readable ? 200 : 403) && hasText === readable, `${who}: /${slug} ${r.status}, text ${hasText ? 'shown' : 'withheld'}`);
     if (need >= 0) {
       ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex',
