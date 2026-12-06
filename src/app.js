@@ -7,7 +7,7 @@ import {
   getCurrentText, getPageMeta, getRevision, listCards, listRevisions, previousRevision, recentChanges, saveRevision,
 } from './store.js';
 import { hasSessionCookie, html, redirect } from './http.js';
-import { renderInline, renderMarkdown } from './render.js';
+import { renderInline, renderMarkdown, sectionAnchor } from './render.js';
 import { getSection, listSections, matchSection, replaceSection } from './sections.js';
 import { foldDiff, lineDiff } from './diff.js';
 import {
@@ -196,7 +196,7 @@ async function edit(ctx, env, { slug }) {
     if (!s) return reply(ctx, messageView(ctx, 'Not found', 'That section is no longer on the page.', { href: `/${meta.slug}`, label: meta.title }), { status: 404 });
     text = s.text;
   }
-  return reply(ctx, editView(ctx, { page: meta, text, section, baseRev: rev ? rev.id : null, note: '' }));
+  return reply(ctx, editView(ctx, { page: meta, text, section, baseRev: rev ? rev.id : null, note: '', anchor: sectionAnchor(current, section) }));
 }
 
 function historyRefusal(ctx) {
@@ -234,6 +234,10 @@ async function readForm(ctx) {
 const bytes = (s) => new TextEncoder().encode(s).length;
 const oneLine = (s) => String(s || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, MAX_NOTE);
 const intOrNull = (v) => (/^[1-9][0-9]{0,9}$/.test(String(v || '')) ? Number(v) : null);
+// A heading id sent back by the edit form (for Cancel): only the characters headingId() makes.
+const anchorOf = (v) => (/^[a-z0-9][a-z0-9-]{0,69}$/.test(String(v || '')) ? String(v) : '');
+// '#id' for a page address, or nothing.
+const hashOf = (id) => (id ? `#${id}` : '');
 
 // Checks shared by every changing request on a page: read level, edit level, same origin, a readable form.
 async function changeGuard(ctx, env, slug) {
@@ -259,8 +263,9 @@ async function save(ctx, env, { slug }) {
   const note = oneLine(form.get('note'));
   const section = parseSection(form.get('section'));
   const baseRev = intOrNull(form.get('base_rev'));
+  const anchor = anchorOf(form.get('anchor'));
   if (Number.isNaN(section)) return reply(ctx, messageView(ctx, 'Not found', 'There is no such section.'), { status: 400 });
-  const form0 = { page: meta, text, section, baseRev, note };
+  const form0 = { page: meta, text, section, baseRev, note, anchor };
   if (!form.has('body')) return reply(ctx, messageView(ctx, 'Not allowed', 'That request was not a form from this site.'), { status: 400 });
   // The cap first, so nothing larger is ever drawn or cut into sections.
   if (bytes(text) > MAX_BODY_BYTES) return reply(ctx, editView(ctx, { ...form0, error: tooLong(bytes(text)) }), { status: 413 });
@@ -273,14 +278,23 @@ async function save(ctx, env, { slug }) {
   }
   const rev = await getCurrentText(env.DB, meta);
   const currentId = rev ? rev.id : null;
-  if (currentId !== baseRev) return conflict(ctx, env, meta, { text, section, baseRev, note, rev });
   const current = rev ? rev.body : '';
-  const next = section === null ? text : replaceSection(current, section, text);
+  // `target` is the section in the current text and `onto` the revision the save builds on. If someone saved the page
+  // since he opened it but left his section exactly as it was, his section goes onto their version (no false conflict).
+  let target = section;
+  let onto = baseRev;
+  if (currentId !== baseRev) {
+    const m = await untouchedSection(env, meta, baseRev, section, current);
+    if (m === null) return conflict(ctx, env, meta, { text, section, baseRev, note, rev });
+    target = m;
+    onto = currentId;
+  }
+  const next = target === null ? text : replaceSection(current, target, text);
   if (next === null) return conflict(ctx, env, meta, { text, section, baseRev, note, rev });
-  if (section !== null) {
+  if (target !== null) {
     // The rest of the page is kept byte for byte; check its headings still read as headings (an unclosed ``` block or
     // similar in the new text would turn them into part of this section).
-    const s = getSection(current, section);
+    const s = getSection(current, target);
     const tail = current.length - s.end;
     if (headsFrom(current, s.end) !== headsFrom(next, next.length - tail)) {
       return reply(ctx, editView(ctx, { ...form0, error: 'Saving this would swallow the headings after this section, ' +
@@ -288,10 +302,25 @@ async function save(ctx, env, { slug }) {
     }
   }
   if (bytes(next) > MAX_BODY_BYTES) return reply(ctx, editView(ctx, { ...form0, error: tooLong(bytes(next)) }), { status: 413 });
-  if (next === current) return redirect(pageUrl(ctx, meta, '?unchanged=1'), 303);
-  const saved = await saveRevision(env.DB, meta, { body: next, who: ctx.who, note, baseRev });
+  // Back at the section he edited (its heading as it now reads), or the top for a whole-page save.
+  const at = hashOf(target ? sectionAnchor(next, target) : '');
+  if (next === current) return redirect(pageUrl(ctx, meta, `?unchanged=1${at}`), 303);
+  const saved = await saveRevision(env.DB, meta, { body: next, who: ctx.who, note, baseRev: onto });
   if (saved.conflict) return conflict(ctx, env, meta, { text, section, baseRev, note, rev: await getCurrentText(env.DB, await getPageMeta(env.DB, SPACE, slug)) });
-  return redirect(pageUrl(ctx, meta, `?saved=${saved.id}`), 303);
+  return redirect(pageUrl(ctx, meta, `?saved=${saved.id}${at}`), 303);
+}
+
+// Section `section` of the revision he opened, found in the current text and unchanged there: its number now, or null
+// (a whole-page edit, the base is gone, the heading moved or went, or someone changed this section too).
+async function untouchedSection(env, meta, baseRev, section, current) {
+  if (section === null || !baseRev) return null;
+  const base = await getRevision(env.DB, meta, baseRev);
+  if (!base) return null;
+  const m = matchSection(base.body, section, current);
+  if (m === null) return null;
+  const was = getSection(base.body, section);
+  const now = getSection(current, m);
+  return was && now && was.text === now.text ? m : null;
 }
 
 // Someone saved the page after this editor opened it. Nothing is overwritten: the editor's text is kept and shown
@@ -309,7 +338,7 @@ async function conflict(ctx, env, meta, { text, section, baseRev, note, rev }) {
       : { text, section: m, newerText: getSection(newer, m).text, yours: null };
   }
   return reply(ctx, conflictView(ctx, {
-    page: meta, ...view, note, baseRev: rev ? rev.id : null,
+    page: meta, ...view, note, anchor: sectionAnchor(newer, view.section), baseRev: rev ? rev.id : null,
     by: rev && canSeeHistory(ctx.who, meta) ? rev.author_name : '', at: rev ? rev.at : null,
   }), { status: 409 });
 }

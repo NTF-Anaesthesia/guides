@@ -55,7 +55,9 @@
 textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace, monospace); font-size: 16px; line-height: 1.5; }
 .guide-other textarea.guide-box { min-height: 30vh; }
 .guide-edit-actions { flex-wrap: wrap; }
-.guide-draft-note { color: var(--app-muted); font-size: var(--app-t-footnote, 13px); }
+.guide-draft-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-s2); margin: 0 0 var(--app-s3);
+  padding: var(--app-s2) var(--app-s3); border-radius: 12px; background: var(--app-inset); font-size: var(--app-t-subhead, 15px); }
+.guide-draft-note[hidden] { display: none; }
 .guide-preview, .guide-other { margin-top: var(--app-s6); }
 .guide-preview .guide-text { background: var(--app-surface); padding: var(--app-s3) var(--app-s4); border-radius: var(--app-r-lg, 16px); }
 .guide-note { font-style: italic; }
@@ -69,3 +71,7 @@ textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace
 .guide-diff-fold { padding: 2px var(--app-s3); color: var(--app-muted); font-style: italic; background: var(--app-inset); }
 .guide-whole { margin-top: var(--app-s6); }
 .guide-whole summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s2) 0; }
+.guide-toc { margin: 0 0 var(--app-s4); padding: 0 var(--app-s3); border-radius: 12px; background: var(--app-surface); }
+.guide-toc summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s3) 0; min-height: 44px; box-sizing: border-box; }
+.guide-toc ol { margin: 0; padding: 0 0 var(--app-s3) var(--app-s4); }
+.guide-toc li a { display: block; padding: 10px 0; color: var(--app-ink); overflow-wrap: anywhere; }

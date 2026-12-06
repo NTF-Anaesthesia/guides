@@ -25,7 +25,8 @@ export function listSections(body) {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.type === 'heading_open' && t.level === 0 && t.map) {
-      heads.push({ depth: Number(t.tag.slice(1)), line: t.map[0], title: tokens[i + 1] ? tokens[i + 1].content : '' });
+      // trim(): markdown-it 14.3 keeps a trailing non-breaking space in the heading text.
+      heads.push({ depth: Number(t.tag.slice(1)), line: t.map[0], title: tokens[i + 1] ? tokens[i + 1].content.trim() : '' });
     }
   }
   return heads.map((h, i) => {

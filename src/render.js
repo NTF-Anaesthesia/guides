@@ -1,4 +1,4 @@
-// Markdown to HTML, on the server only. markdown-it 14.1.0 (vendored) with raw HTML off, no images, and our own
+// Markdown to HTML, on the server only. markdown-it 14.3.3 (vendored) with raw HTML off, no images, and our own
 // allow-list of link types: http, https, mailto, tel, and links within the site (a path, ?query or #section).
 // Headings get ids so a section can be linked (and later edited) on its own. No style attributes are emitted.
 
@@ -42,11 +42,18 @@ function make() {
     let section = 0;
     for (let i = 0; i < t.length; i++) {
       if (t[i].type === 'heading_open' && t[i + 1] && t[i + 1].type === 'inline') {
-        t[i].attrSet('id', headingId(t[i + 1].content, used, counts));
+        const id = headingId(t[i + 1].content, used, counts);
+        t[i].attrSet('id', id);
         // Top-level headings are the editable sections (numbered as in sections.js).
         if (t[i].level === 0 && t[i].map && t[i + 2] && t[i + 2].type === 'heading_close') {
           section += 1;
           t[i + 2].meta = { ...(t[i + 2].meta || {}), section };
+          // The contents list (plain words of the heading; the caller escapes them).
+          if (Array.isArray(state.env && state.env.toc)) {
+            const words = (t[i + 1].children || []).filter((c) => c.type === 'text' || c.type === 'code_inline')
+              .map((c) => c.content).join('').trim().slice(0, 120);
+            state.env.toc.push({ depth: Number(t[i].tag.slice(1)), id, text: words || t[i + 1].content.trim().slice(0, 120) });
+          }
         }
       }
       // Table alignment comes as a style attribute, which the CSP (no inline styles) would block: use a class.
@@ -83,8 +90,9 @@ const PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stro
 const md = make();
 
 // `editHref`: the page's edit address; when given, each top-level heading gets a pencil to edit that section.
-export function renderMarkdown(text, { editHref = '' } = {}) {
-  return md.render(String(text || ''), { editHref });
+// `toc`: an array to fill with the top-level headings ({ depth, id, text }) for a contents list.
+export function renderMarkdown(text, { editHref = '', toc = null } = {}) {
+  return md.render(String(text || ''), { editHref, toc });
 }
 
 // Block tokens only (for finding the sections of a page).
@@ -94,4 +102,14 @@ export function parseBlocks(text) {
 
 export function renderInline(text) {
   return md.renderInline(String(text || ''));
+}
+
+// The id of section n's heading (as drawn on the page), for landing back at it; '' for the top of the page or none.
+export function sectionAnchor(text, n) {
+  if (!n) return '';
+  const t = md.parse(String(text || ''), {});
+  for (let i = 2; i < t.length; i++) {
+    if (t[i].type === 'heading_close' && t[i].meta && t[i].meta.section === n) return t[i - 2].attrGet('id') || '';
+  }
+  return '';
 }

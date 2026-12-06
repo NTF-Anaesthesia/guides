@@ -60,9 +60,10 @@ function pageAddress(ctx) {
 }
 
 function bar(ctx, { back = false, backHref = '/', backLabel = 'Guides' } = {}) {
+  // The home page leads back to the department site; every other page back up the wiki.
   const lead = back
     ? `<a class="app-bar-btn app-back" href="${esc(backHref)}">${esc(backLabel)}</a>`
-    : '';
+    : '<a class="app-bar-btn app-back" href="https://anantf.com/">anantf.com</a>';
   const trail = ctx.who
     ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}">Sign out</a>`
     : `<a class="app-bar-btn" href="${esc(signInUrl(ctx))}">Sign in</a>`;
@@ -84,7 +85,7 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=3"><script src="/app.js?v=3" defer></script>
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=4"><script src="/app.js?v=4" defer></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main" id="main">${body}</main></body></html>`;
 }
@@ -96,19 +97,33 @@ function card(ctx, page, readable, renderInline) {
   const summary = page.summary ? `<p class="guide-card-sub">${renderInline(page.summary)}</p>` : '';
   let extra = '';
   if (locked && !readable) {
+    // Not a member yet: say which email to send to whoever adds them (their own, shown only to them).
+    const send = ctx.who && !isMember(ctx.who) && ctx.who.email ? ` Send them the email you signed in with: ${ctx.who.email}.` : '';
     extra = ctx.who
       ? `<p class="guide-card-note">For ${esc(LEVEL_FOR[page.read_level] || LEVEL_FOR.consultant)}. ` +
-        `${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)}</p>`
+        `${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)}${esc(send)}</p>`
       : `<div class="app-card-actions"><a class="app-btn app-btn--secondary app-btn--compact" href="${esc(signInUrl(ctx))}">Sign in with Google</a></div>`;
   }
   return `<li class="app-card guide-card${locked && !readable ? ' is-locked' : ''}">${title}${summary}${extra}</li>`;
 }
 
-// "Saved." and friends, after a save or a restore; data-slug tells the page script which page's draft is done.
+// "Saved." and friends, after a save or a restore. data-done (a save went through, or had nothing to save) and
+// data-slug tell the page script that the draft of the save it just sent for this page is finished.
 function noticeHtml(slug, { saved = false, restored = false, unchanged = false }) {
   const text = saved ? 'Saved.' : restored ? 'Restored. The old version is now the newest one; nothing was lost.' : unchanged ? 'Nothing changed, so nothing was saved.' : '';
   if (!text) return '';
-  return `<p class="guide-notice" role="status" data-saved="1" data-slug="${esc(slug)}">${esc(text)}</p>`;
+  return `<p class="guide-notice" role="status"${saved || unchanged ? ' data-done="1"' : ''} data-slug="${esc(slug)}">${esc(text)}</p>`;
+}
+
+// A folded contents list for a long guide: the main headings (the shallowest rank among the page's sections), when
+// there are at least three. Built from the text this reader is already shown.
+function contentsHtml(toc) {
+  if (!toc || !toc.length) return '';
+  const top = Math.min(...toc.map((h) => h.depth));
+  const main = toc.filter((h) => h.depth === top);
+  if (main.length < 3) return '';
+  const items = main.map((h) => `<li><a href="#${esc(h.id)}">${esc(h.text || 'Section')}</a></li>`).join('');
+  return `<details class="guide-toc"><summary>Contents</summary><ol>${items}</ol></details>`;
 }
 
 // Shown when the sign-in check did not answer and the page is drawn as for a signed-out reader.
@@ -136,7 +151,8 @@ export function pageView(ctx, { page, rev, renderMarkdown, editable = false, his
     ? `<p class="guide-meta">Last changed ${esc(fmtDate(rev.at))}${history && rev.author_name ? ` by ${esc(rev.author_name)}` : ''}.</p>`
     : '';
   const editHref = editable ? `/${page.slug}/edit` : '';
-  const text = rev ? renderMarkdown(rev.body, { editHref }) : '<p>No text yet.</p>';
+  const toc = [];
+  const text = rev ? renderMarkdown(rev.body, { editHref, toc }) : '<p>No text yet.</p>';
   const actions = [
     editable ? `<a class="app-btn app-btn--outline app-btn--compact" href="${esc(editHref)}">Edit page</a>` : '',
     history ? `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">History</a>` : '',
@@ -145,7 +161,7 @@ export function pageView(ctx, { page, rev, renderMarkdown, editable = false, his
     title: page.title,
     back: true,
     description: summaryText(page),
-    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${idDownNote(ctx)}` + noticeHtml(page.slug, { saved, restored, unchanged }) +
+    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${idDownNote(ctx)}` + noticeHtml(page.slug, { saved, restored, unchanged }) + contentsHtml(toc) +
       `<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>${meta}` +
       (actions ? `<div class="app-btn-row guide-actions">${actions}</div>` : ''),
   });
@@ -166,7 +182,7 @@ export function lockedView(ctx, { page }) {
   const body = ctx.who
     ? `<p class="app-text">This guide is for ${esc(level)}. You are signed in as ${who}, ${standing}.</p>` +
       `<p class="app-text">${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)} ` +
-      'If you were added with another Google account, switch to it.</p>' +
+      'If you were added with another Google account, switch to it: the next page asks you to sign out first, then you pick the account.</p>' +
       `<div class="app-btn-stack"><a class="app-btn app-btn--outline" href="${esc(switchAccountUrl(ctx))}">Use another Google account</a>` +
       '<a class="app-btn app-btn--plain" href="/">All guides</a></div>'
     : `<p class="app-text">This guide is for ${esc(level)}. Sign in with the Google account you were added with.</p>` +
@@ -218,12 +234,17 @@ function sectionLabel(text, section) {
 }
 
 // The edit form. `text` goes into the box as typed (escaped); the newline after <textarea> keeps a leading newline.
-function editForm(ctx, { page, text, section, baseRev, note }) {
+// `anchor`: the id of the section's heading on the page (checked by the caller), so Cancel lands back at it.
+function editForm(ctx, { page, text, section, baseRev, note, anchor = '' }) {
   const draftKey = `${page.slug}:${section === null ? 'all' : section}`;
   // The section is in the address too, so a refused save (signed out meanwhile) signs in back to this section.
   const action = `/${page.slug}/edit${section === null ? '' : `?section=${section}`}`;
+  const back = `/${page.slug === 'home' ? '' : page.slug}${anchor ? `#${anchor}` : ''}`;
   return `<form method="post" action="${esc(action)}" class="guide-edit" data-draft="${esc(draftKey)}" data-base="${esc(baseRev ?? '')}">
 <input type="hidden" name="section" value="${esc(section ?? '')}"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">
+<input type="hidden" name="anchor" value="${esc(anchor)}">
+<p class="guide-draft-note" hidden role="status">Your unsaved text from earlier in this tab was brought back.
+<button class="app-btn app-btn--plain app-btn--compact" type="button" data-discard>Throw it away</button></p>
 ${toolbar()}
 <label class="app-field"><span class="app-field-label">Text (Markdown: **bold**, ## heading, - list)</span>
 <textarea class="app-input guide-box" name="body" rows="16" autocapitalize="sentences" autocomplete="off" spellcheck="true">
@@ -231,24 +252,23 @@ ${esc(text)}</textarea></label>
 <label class="app-field"><span class="app-field-label">What you changed (optional)</span>
 <input class="app-input" type="text" name="note" maxlength="200" value="${esc(note)}" autocomplete="off" enterkeyhint="done"></label>
 <div class="app-btn-row guide-edit-actions"><button class="app-btn app-btn--primary" type="submit" name="action" value="save">Save</button>
-<button class="app-btn app-btn--outline" type="submit" name="action" value="preview">Preview</button>
-<a class="app-btn app-btn--plain" href="/${esc(page.slug)}">Cancel</a></div>
-<p class="guide-draft-note" hidden role="status">Your unsaved text from earlier in this tab was brought back.</p>
+<button class="app-btn app-btn--outline" type="submit" name="action" value="preview" formaction="${esc(`${action}#preview`)}">Preview</button>
+<a class="app-btn app-btn--plain" href="${esc(back)}">Cancel</a></div>
 </form>`;
 }
 
-export function editView(ctx, { page, text, section, baseRev, note, preview = '', error = '' }) {
+export function editView(ctx, { page, text, section, baseRev, note, anchor = '', preview = '', error = '' }) {
   return layout(ctx, {
     title: `Edit ${page.title}`,
     back: true, backHref: `/${page.slug}`, backLabel: page.title,
     body: `<h1 class="app-large-title">Edit</h1><p class="guide-sub">${esc(page.title)} · ${esc(sectionLabel(text, section))}</p>` +
       (error ? `<p class="guide-error" role="alert">${esc(error)}</p>` : '') +
-      editForm(ctx, { page, text, section, baseRev, note }) +
-      (preview ? `<section class="guide-preview" aria-label="Preview"><h2 class="app-section-header">Preview</h2><article class="app-text guide-text">${preview}</article></section>` : ''),
+      editForm(ctx, { page, text, section, baseRev, note, anchor }) +
+      (preview ? `<section class="guide-preview" id="preview" aria-label="Preview"><h2 class="app-section-header">Preview</h2><article class="app-text guide-text">${preview}</article></section>` : ''),
   });
 }
 
-export function conflictView(ctx, { page, text, section, baseRev, note, newerText, yours, by, at }) {
+export function conflictView(ctx, { page, text, section, baseRev, note, anchor = '', newerText, yours, by, at }) {
   const who = by ? `${esc(by)}, ${esc(fmtDateTime(at))}` : 'someone else';
   const intro = yours === null
     ? `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it. Nothing was overwritten. ` +
@@ -262,7 +282,7 @@ export function conflictView(ctx, { page, text, section, baseRev, note, newerTex
     title: `Edit ${page.title}`,
     back: true, backHref: `/${page.slug}`, backLabel: page.title,
     body: `<h1 class="app-large-title">Edit</h1><p class="guide-sub">${esc(page.title)} · ${esc(sectionLabel(text, section))}</p>${intro}` +
-      editForm(ctx, { page, text, section, baseRev, note }).replace('class="guide-edit"', 'class="guide-edit" data-nodraft="1"') + other,
+      editForm(ctx, { page, text, section, baseRev, note, anchor }).replace('class="guide-edit"', 'class="guide-edit" data-nodraft="1"') + other,
   });
 }
 

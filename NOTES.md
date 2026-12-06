@@ -21,6 +21,17 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - When `ntf-id` fails or takes longer than 5 s, the home page and open pages are still answered as to a signed-out
   reader (never cached, with a line saying so); locked pages, history, editing and every POST answer 503.
 - HEAD runs the GET handler and drops the body; 405 answers carry `Allow`. The level matrix checks HEAD on every path.
-- Drafts (`public/app.js`): kept until the next page shows "Saved." for that page (the key of the save sent sits in
-  `guides-pending`); kept through a signed-out page load so a session that ran out while typing loses nothing; cleared
-  by the Sign out link and when another member signs in.
+- Drafts (`public/app.js`): the key of a save sent sits in `guides-pending`, which the very next page reads and drops;
+  only if that page says "Saved." or "Nothing changed" (`data-done`) for the same page is the draft cleared, so a
+  refused save keeps it and a later "Saved." never clears it. Kept through a signed-out page load so a session that
+  ran out while typing loses nothing. A tap on Sign out (or "Use another Google account") only marks the tab
+  (`guides-signout`); the drafts go on the first page after it with nobody signed in, so cancelling keeps them. Cleared
+  when another member signs in. "Throw it away" on the brought-back note drops one. Tested in `test/script.test.mjs`
+  (the script in a small fake browser).
+- Two saves on different sections of a page: if the section he edited is unchanged in the newer version, his section
+  goes onto it (`untouchedSection` in `src/app.js`); the same section changed, or a whole-page edit, is a conflict.
+- Saves and Cancel land at the section's heading (`sectionAnchor`); the "Saved." query is taken out of the address by
+  the page script. Long guides (three or more main headings) get a folded contents list from the same render.
+- markdown-it is 14.3.3 (fixes the linkify and reference-definition slow paths, GHSA-253c-mchw-3w2r,
+  GHSA-38c4-r59v-3vqw, GHSA-gfr2-rv44-r23c); `test/review2.test.mjs` times each advisory input at 90 KB. Section
+  titles are trimmed (14.3 keeps a trailing non-breaking space). `wrangler.jsonc` caps CPU at 1 s a request.
