@@ -34,9 +34,15 @@ function make() {
   md.core.ruler.push('heading_ids', (state) => {
     const used = new Set();
     const t = state.tokens;
+    let section = 0;
     for (let i = 0; i < t.length; i++) {
       if (t[i].type === 'heading_open' && t[i + 1] && t[i + 1].type === 'inline') {
         t[i].attrSet('id', headingId(t[i + 1].content, used));
+        // Top-level headings are the editable sections (numbered as in sections.js).
+        if (t[i].level === 0 && t[i].map && t[i + 2] && t[i + 2].type === 'heading_close') {
+          section += 1;
+          t[i + 2].meta = { ...(t[i + 2].meta || {}), section };
+        }
       }
       // Table alignment comes as a style attribute, which the CSP (no inline styles) would block: use a class.
       if ((t[i].type === 'th_open' || t[i].type === 'td_open') && t[i].attrs) {
@@ -54,13 +60,31 @@ function make() {
     if (/^https?:/i.test(href)) tokens[idx].attrSet('rel', 'noopener noreferrer');
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
+  // The pencil at each top-level heading, only when the reader may edit (env.editHref is set by the caller).
+  md.renderer.rules.heading_close = (tokens, idx, options, env, self) => {
+    const n = tokens[idx].meta && tokens[idx].meta.section;
+    if (!env || !env.editHref || !n) return self.renderToken(tokens, idx, options);
+    const href = md.utils.escapeHtml(`${env.editHref}?section=${n}`);
+    return `<a class="guide-pencil" href="${href}" aria-label="Edit this section" title="Edit this section">${PENCIL}</a>` +
+      self.renderToken(tokens, idx, options);
+  };
   return md;
 }
 
+const PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/>' +
+  '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
 const md = make();
 
-export function renderMarkdown(text) {
-  return md.render(String(text || ''));
+// `editHref`: the page's edit address; when given, each top-level heading gets a pencil to edit that section.
+export function renderMarkdown(text, { editHref = '' } = {}) {
+  return md.render(String(text || ''), { editHref });
+}
+
+// Block tokens only (for finding the sections of a page).
+export function parseBlocks(text) {
+  return md.parse(String(text || ''), {});
 }
 
 export function renderInline(text) {

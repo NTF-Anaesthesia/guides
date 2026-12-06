@@ -28,3 +28,40 @@
 .guide-meta { color: var(--app-muted); font-size: var(--app-t-footnote, 13px); margin-top: var(--app-s6); }
 .guide-locked { padding-top: var(--app-s6); }
 .guide-locked .app-empty-icon svg { width: 32px; height: 32px; }
+
+/* Editing (S5) */
+.guide-text h1, .guide-text h2, .guide-text h3, .guide-text h4, .guide-text h5, .guide-text h6 { position: relative; }
+.guide-pencil { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  margin: -8px 0 -8px 4px; vertical-align: middle; color: var(--app-muted); border-radius: 50%; text-decoration: none; }
+.guide-pencil:active, .guide-pencil:hover { background: var(--app-inset); color: var(--app-wine); }
+.guide-actions { margin-top: var(--app-s4); flex-wrap: wrap; }
+.guide-foot { margin-top: var(--app-s6); font-size: var(--app-t-subhead, 15px); }
+.guide-foot a { color: var(--app-wine); }
+.guide-sub { margin: 0 0 var(--app-s4); color: var(--app-muted); font-size: var(--app-t-subhead, 15px); }
+.guide-notice { margin: var(--app-s2) 0 var(--app-s3); padding: var(--app-s2) var(--app-s3); border-radius: 12px;
+  background: var(--app-inset); font-size: var(--app-t-subhead, 15px); }
+.guide-error { margin: var(--app-s2) 0 var(--app-s4); padding: var(--app-s3); border-radius: 12px; background: var(--app-surface);
+  box-shadow: inset 0 0 0 2px var(--app-bad); font-size: var(--app-t-subhead, 15px); }
+.guide-toolbar { display: flex; gap: var(--app-s1); margin: 0 0 var(--app-s2); position: sticky; top: 0; z-index: 2;
+  padding: 4px 0; background: var(--app-ground, #f1ede4); }
+.guide-toolbar[hidden] { display: none; }
+.guide-tool { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0;
+  border-radius: 10px; background: var(--app-surface); color: var(--app-ink); cursor: pointer; }
+.guide-tool:active { background: var(--app-inset); }
+textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace, monospace); font-size: 16px; line-height: 1.5; }
+.guide-other textarea.guide-box { min-height: 30vh; }
+.guide-edit-actions { flex-wrap: wrap; }
+.guide-draft-note { color: var(--app-muted); font-size: var(--app-t-footnote, 13px); }
+.guide-preview, .guide-other { margin-top: var(--app-s6); }
+.guide-preview .guide-text { background: var(--app-surface); padding: var(--app-s3) var(--app-s4); border-radius: var(--app-r-lg, 16px); }
+.guide-note { font-style: italic; }
+.guide-diff { font-family: var(--app-mono, ui-monospace, monospace); font-size: 13px; line-height: 1.5; background: var(--app-surface);
+  border-radius: 12px; padding: var(--app-s2) 0; overflow-x: auto; margin: var(--app-s2) 0 var(--app-s4); }
+.guide-diff-line { display: block; padding: 0 var(--app-s3) 0 28px; white-space: pre-wrap; overflow-wrap: anywhere; text-decoration: none; position: relative; }
+.guide-diff-sign { position: absolute; left: 10px; }
+.guide-diff-line.is-del { background: var(--app-bad-bg, #f6dcdc); color: #6e1414; }
+.guide-diff-line.is-ins { background: var(--app-ok-bg, #dcefdc); color: #14491d; }
+.guide-diff-line.is-same { color: var(--app-muted); }
+.guide-diff-fold { padding: 2px var(--app-s3); color: var(--app-muted); font-style: italic; background: var(--app-inset); }
+.guide-whole { margin-top: var(--app-s6); }
+.guide-whole summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s2) 0; }

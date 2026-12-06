@@ -1,0 +1,76 @@
+// Sections of a page for the pencil at each heading (as in MediaWiki). Section 0 is the text before the first
+// heading; section n is the n-th top-level heading with everything under it, up to the next heading of the same or a
+// higher rank (so a ## section includes its ### parts). Headings are found by markdown-it's own parser, so a `#` line
+// inside a code block or a list is never taken for a heading. Replacing a section touches only that section's
+// characters: the rest of the page stays byte-for-byte the same.
+
+import { parseBlocks } from './render.js';
+
+// The same line breaks markdown-it counts (it turns \r\n and \r into \n before parsing).
+const NEWLINE = /\r\n?|\n/g;
+
+function lineStarts(body) {
+  const starts = [0];
+  NEWLINE.lastIndex = 0;
+  for (let m; (m = NEWLINE.exec(body));) starts.push(m.index + m[0].length);
+  return starts;
+}
+
+// [{ n, depth, title, start, end }], n from 1; start and end are character offsets into body.
+export function listSections(body) {
+  const text = String(body || '');
+  const starts = lineStarts(text);
+  const heads = [];
+  const tokens = parseBlocks(text);
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.type === 'heading_open' && t.level === 0 && t.map) {
+      heads.push({ depth: Number(t.tag.slice(1)), line: t.map[0], title: tokens[i + 1] ? tokens[i + 1].content : '' });
+    }
+  }
+  return heads.map((h, i) => {
+    let end = text.length;
+    for (let j = i + 1; j < heads.length; j++) {
+      if (heads[j].depth <= h.depth) { end = starts[heads[j].line] ?? text.length; break; }
+    }
+    return { n: i + 1, depth: h.depth, title: h.title, start: starts[h.line] ?? text.length, end };
+  });
+}
+
+// The text of section n (0 = before the first heading), or null if there is no such section.
+export function getSection(body, n) {
+  const text = String(body || '');
+  const list = listSections(text);
+  if (n === 0) {
+    const end = list.length ? list[0].start : text.length;
+    return { n: 0, depth: 0, title: '', start: 0, end, text: text.slice(0, end) };
+  }
+  const s = list.find((x) => x.n === n);
+  return s ? { ...s, text: text.slice(s.start, s.end) } : null;
+}
+
+// The page with section n replaced by `replacement`. Line breaks typed in the browser come as \r\n; they become \n.
+// If the old section ended with a line break (or a blank line) and more text follows, the new one keeps that ending,
+// so the next heading stays on its own line.
+export function replaceSection(body, n, replacement) {
+  const text = String(body || '');
+  const s = getSection(text, n);
+  if (!s) return null;
+  let next = String(replacement ?? '').replace(/\r\n?/g, '\n');
+  if (s.end < text.length) {
+    const ending = /(\r\n?|\n)(\r\n?|\n)$/.test(s.text) ? '\n\n' : /(\r\n?|\n)$/.test(s.text) ? '\n' : '';
+    if (next !== '' && ending && !next.endsWith(ending)) next = next.replace(/\n*$/, '') + ending;
+  }
+  return text.slice(0, s.start) + next + text.slice(s.end);
+}
+
+// Find, in a newer text, the section that has the same heading line as section n of an older text.
+export function matchSection(oldBody, n, newBody) {
+  if (n === 0) return 0;
+  const old = getSection(oldBody, n);
+  if (!old) return null;
+  const firstLine = (s) => s.split(/\r\n?|\n/, 1)[0].trim();
+  const want = firstLine(old.text);
+  const hits = listSections(newBody).filter((x) => firstLine(String(newBody).slice(x.start, x.end)) === want);
+  return hits.length === 1 ? hits[0].n : null;
+}
