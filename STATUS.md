@@ -12,6 +12,10 @@
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: third review: timed tests steady on slow runners (main was red); a section save on a page with two
+  identical headings now asks instead of guessing; "Throw it away" can be undone; "Saved." no longer comes back after
+  sign-in; pages go out gzip-compressed; history in pages of 100; pencils named after their section; screen-reader
+  words for locked cards and the diff; print rules; long words wrap; the editor follows the phone's text size.
 - 7 Dec 2026: second review: markdown-it 14.3.3 (slow-input advisories) and a 1 s CPU cap; a refused save's draft
   is no longer cleared by a later "Saved."; Sign out clears drafts only once it went through; saves on different
   sections no longer show a false conflict; back at the section after Save or Cancel; contents list on long guides;

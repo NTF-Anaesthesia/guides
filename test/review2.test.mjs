@@ -6,6 +6,7 @@ import { handle, MAX_BODY_BYTES } from '../src/app.js';
 import { renderMarkdown, sectionAnchor } from '../src/render.js';
 import { listSections } from '../src/sections.js';
 import { req, testEnv } from './helpers.mjs';
+import { againstBaseline } from './timing.mjs';
 
 async function current(env, slug) {
   return env.DB.raw.prepare('SELECT r.id, r.body, r.base_rev FROM pages p JOIN revisions r ON r.id = p.current_rev WHERE p.slug = ?').get(slug);
@@ -23,31 +24,43 @@ const get = (env, path, identity = 'signedout') => handle(req(path, { identity }
 const post = (env, path, identity, form) => handle(req(path, { identity, method: 'POST', form }), env);
 
 // --- markdown-it advisories (the inputs from GHSA-253c-mchw-3w2r, GHSA-38c4-r59v-3vqw, GHSA-gfr2-rv44-r23c and
-// GHSA-vfgh-jcmw-g37q), each filled to the page cap. 14.1.0 took 0.2 to 4.6 s on these; 14.3.3 takes under 130 ms.
+// GHSA-vfgh-jcmw-g37q), each filled to the page cap. Each is timed against a render of harmless text of the same size
+// in the same run (test/timing.mjs), so a slow or busy machine slows both and the ratio holds. Measured on player1,
+// 7 Dec 2026 (best of 5 after a warm-up; harmless text 1.3 ms): 14.3.3 gives ratios of 2 to 50 (linkify, html) and 17
+// to 20 (reference definitions); 14.1.0 gave 740 to 3300 (linkify, 0.9 to 4.3 s) and 136 to 142 (reference
+// definitions, 0.18 s). The limits (200 and 50) sit near the middle on a log scale, about 3 to 4 times from each side.
+// A 2 s ceiling backs them up.
 
 const fill = (unit, head = '', tail = '') =>
   head + unit.repeat(Math.floor((MAX_BODY_BYTES - head.length - tail.length) / unit.length)) + tail;
 
+const HARMLESS = fill('Plain words in a line of ordinary text, nothing special here.\n');
+const CEILING_MS = 2000;
+
 const SLOW = [
-  ['linkify: unknown scheme a:// repeated', fill('a://'), 400],
-  ['linkify: an email on every line', fill('a@b.co\n'), 400],
-  ['linkify: emails in ordinary lines', fill('ping a@b.co ok\n'), 400],
-  ['linkify: a link followed by a long run of *', fill('*', 'https://a.example/', 'x'), 400],
-  ['linkify: unknown scheme with text', fill('xx://y '), 400],
-  ['reference: title never closed', fill('a\n', '[x]: /u "'), 150],
-  ['reference: label never closed', fill('a\n', '['), 150],
-  ['reference: title never closed, split lines', fill('\na', '[x]:\n/u\n"'), 150],
-  ['html openers (html is off)', fill('<!--', 'x '), 400],
-  ['cdata openers (html is off)', fill('<![CDATA[', 'x '), 400],
+  ['linkify: unknown scheme a:// repeated', fill('a://'), 200],
+  ['linkify: an email on every line', fill('a@b.co\n'), 200],
+  ['linkify: emails in ordinary lines', fill('ping a@b.co ok\n'), 200],
+  ['linkify: a link followed by a long run of *', fill('*', 'https://a.example/', 'x'), 200],
+  ['linkify: unknown scheme with text', fill('xx://y '), 200],
+  ['reference: title never closed', fill('a\n', '[x]: /u "'), 50],
+  ['reference: label never closed', fill('a\n', '['), 50],
+  ['reference: title never closed, split lines', fill('\na', '[x]:\n/u\n"'), 50],
+  ['html openers (html is off)', fill('<!--', 'x '), 200],
+  ['cdata openers (html is off)', fill('<![CDATA[', 'x '), 200],
 ];
 
-for (const [name, input, limit] of SLOW) {
-  test(`renderer stays fast at 90 KB: ${name}`, () => {
+for (const [name, input, most] of SLOW) {
+  test(`renderer stays fast at 90 KB: ${name}`, (t) => {
     assert.ok(input.length <= MAX_BODY_BYTES);
-    const t = performance.now();
-    renderMarkdown(input, { editHref: '/x/edit' });
-    const took = performance.now() - t;
-    assert.ok(took < limit, `${name}: ${Math.round(took)} ms (limit ${limit} ms)`);
+    const { took, base, ratio } = againstBaseline(
+      () => renderMarkdown(input, { editHref: '/x/edit' }),
+      () => renderMarkdown(HARMLESS, { editHref: '/x/edit' }),
+    );
+    const said = `${name}: ${took.toFixed(1)} ms, harmless text ${base.toFixed(1)} ms, ratio ${ratio.toFixed(1)} (most ${most})`;
+    t.diagnostic(said);
+    assert.ok(ratio < most, said);
+    assert.ok(took < CEILING_MS, said);
   });
 }
 

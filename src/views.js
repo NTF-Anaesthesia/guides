@@ -36,12 +36,25 @@ export function fmtDateTime(ms) {
   }).format(new Date(ms));
 }
 
+// This page's address as a way back from id.anantf.com, without the one-time notices ("Saved." and friends), which
+// would otherwise come back after signing in or out.
+const NOTICE_KEYS = ['saved', 'restored', 'unchanged'];
+function backUrl(ctx) {
+  try {
+    const u = new URL(ctx.url);
+    for (const k of NOTICE_KEYS) u.searchParams.delete(k);
+    return u.href;
+  } catch {
+    return `${ctx.origin}/`;
+  }
+}
+
 export function signInUrl(ctx) {
-  return `${ctx.idOrigin}/signin?return=${encodeURIComponent(ctx.url)}`;
+  return `${ctx.idOrigin}/signin?return=${encodeURIComponent(backUrl(ctx))}`;
 }
 
 function signOutUrl(ctx) {
-  return `${ctx.idOrigin}/signout?return=${encodeURIComponent(ctx.url)}`;
+  return `${ctx.idOrigin}/signout?return=${encodeURIComponent(backUrl(ctx))}`;
 }
 
 // Sign out, then straight into sign-in again (to pick another Google account), back to this page.
@@ -85,15 +98,17 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=4"><script src="/app.js?v=4" defer></script>
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=5"><script src="/app.js?v=5" defer></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main" id="main">${body}</main></body></html>`;
 }
 
 function card(ctx, page, readable, renderInline) {
   const locked = isLocked(page);
+  // The padlock is a picture; a screen reader hears "(locked)" in the link's name instead, only where it is locked.
+  const shut = locked && !readable ? '<span class="app-sr"> (locked)</span>' : '';
   const title = `<h2 class="app-card-title guide-card-title">${locked ? `<span class="guide-lock">${ICON_LOCK}</span>` : ''}` +
-    `<a href="/${esc(page.slug)}">${esc(page.title)}</a></h2>`;
+    `<a href="/${esc(page.slug)}">${esc(page.title)}${shut}</a></h2>`;
   const summary = page.summary ? `<p class="guide-card-sub">${renderInline(page.summary)}</p>` : '';
   let extra = '';
   if (locked && !readable) {
@@ -243,7 +258,7 @@ function editForm(ctx, { page, text, section, baseRev, note, anchor = '' }) {
   return `<form method="post" action="${esc(action)}" class="guide-edit" data-draft="${esc(draftKey)}" data-base="${esc(baseRev ?? '')}">
 <input type="hidden" name="section" value="${esc(section ?? '')}"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">
 <input type="hidden" name="anchor" value="${esc(anchor)}">
-<p class="guide-draft-note" hidden role="status">Your unsaved text from earlier in this tab was brought back.
+<p class="guide-draft-note" hidden role="status"><span data-draft-text>Your unsaved text from earlier in this tab was brought back.</span>
 <button class="app-btn app-btn--plain app-btn--compact" type="button" data-discard>Throw it away</button></p>
 ${toolbar()}
 <label class="app-field"><span class="app-field-label">Text (Markdown: **bold**, ## heading, - list)</span>
@@ -275,9 +290,10 @@ export function conflictView(ctx, { page, text, section, baseRev, note, anchor =
       'Your text is in the box; the newer text is below it. Copy across what you need, then save again.</p>'
     : `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it, and the part you edited moved. ` +
       'Nothing was overwritten. The box now holds the newer page; your text is below it. Copy your changes in, then save.</p>';
-  const other = yours === null
-    ? `<section class="guide-other"><h2 class="app-section-header">The newer text</h2><textarea class="app-input guide-box" readonly rows="10">\n${esc(newerText)}</textarea></section>`
-    : `<section class="guide-other"><h2 class="app-section-header">Your text (not saved)</h2><textarea class="app-input guide-box" readonly rows="10">\n${esc(yours)}</textarea></section>`;
+  // The read-only box is named by the heading above it.
+  const box = (heading, value) => `<section class="guide-other"><h2 class="app-section-header" id="guide-other-title">${heading}</h2>` +
+    `<textarea class="app-input guide-box" readonly rows="10" aria-labelledby="guide-other-title">\n${esc(value)}</textarea></section>`;
+  const other = yours === null ? box('The newer text', newerText) : box('Your text (not saved)', yours);
   return layout(ctx, {
     title: `Edit ${page.title}`,
     back: true, backHref: `/${page.slug}`, backLabel: page.title,
@@ -288,15 +304,21 @@ export function conflictView(ctx, { page, text, section, baseRev, note, anchor =
 
 // --- History ------------------------------------------------------------------------------------------------------
 
-export function historyView(ctx, { page, list }) {
+// `older`: the id to page back from when there are older versions; `newest`: this is the first page (its top row is the
+// current version).
+export function historyView(ctx, { page, list, older = null, newest = true }) {
   const rows = list.map((r, i) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(page.slug)}/rev/${r.id}"><span class="app-row-body">` +
-    `<span class="app-row-title">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${i === 0 ? ' · current' : ''}</span>` +
+    `<span class="app-row-title">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${newest && i === 0 ? ' · current' : ''}</span>` +
     `<span class="app-row-sub">${r.note ? esc(r.note) : 'No note'}</span></span></a></li>`).join('');
   return layout(ctx, {
     title: `History of ${page.title}`,
     back: true, backHref: `/${page.slug}`, backLabel: page.title,
     body: `<h1 class="app-large-title">History</h1><p class="guide-sub">${esc(page.title)}. Nothing is ever deleted; restoring makes a new version.</p>` +
-      `<ul class="app-list">${rows || '<li class="app-row"><span class="app-row-body">No versions yet.</span></li>'}</ul>`,
+      `<ul class="app-list">${rows || '<li class="app-row"><span class="app-row-body">No versions yet.</span></li>'}</ul>` +
+      (older || !newest
+        ? `<div class="app-btn-row guide-actions">${newest ? '' : `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">Newest versions</a>`}` +
+          `${older ? `<a class="app-btn app-btn--outline app-btn--compact" href="/${esc(page.slug)}/history?before=${esc(older)}">Older versions</a>` : ''}</div>`
+        : ''),
   });
 }
 
@@ -306,7 +328,9 @@ function diffHtml(diff) {
     if (d.op === 'fold') return `<div class="guide-diff-fold">${d.count} unchanged line${d.count === 1 ? '' : 's'}</div>`;
     const tag = d.op === 'del' ? 'del' : d.op === 'ins' ? 'ins' : 'span';
     const sign = d.op === 'del' ? '−' : d.op === 'ins' ? '+' : ' ';
-    return `<${tag} class="guide-diff-line is-${d.op}"><span class="guide-diff-sign" aria-hidden="true">${sign}</span>${esc(d.text) || ' '}</${tag}>`;
+    // The sign is drawn for the eye; a screen reader hears the word (phone readers say nothing for del and ins).
+    const said = d.op === 'del' ? '<span class="app-sr">Removed: </span>' : d.op === 'ins' ? '<span class="app-sr">Added: </span>' : '';
+    return `<${tag} class="guide-diff-line is-${d.op}"><span class="guide-diff-sign" aria-hidden="true">${sign}</span>${said}${esc(d.text) || ' '}</${tag}>`;
   }).join('');
   return `<div class="guide-diff">${rows}</div>`;
 }

@@ -6,9 +6,9 @@ import { canEdit, canRead, canSeeHistory, isLocked, isMember, readableLevels } f
 import {
   getCurrentText, getPageMeta, getRevision, listCards, listRevisions, previousRevision, recentChanges, saveRevision,
 } from './store.js';
-import { hasSessionCookie, html, redirect } from './http.js';
+import { gzipped, hasSessionCookie, html, redirect } from './http.js';
 import { renderInline, renderMarkdown, sectionAnchor } from './render.js';
-import { getSection, listSections, matchSection, replaceSection } from './sections.js';
+import { getSection, headingIsUnique, listSections, matchSection, replaceSection } from './sections.js';
 import { foldDiff, lineDiff } from './diff.js';
 import {
   changesView, conflictView, editView, fmtDateTime, historyView, homeView, lockedView, messageView, pageView,
@@ -21,6 +21,7 @@ const RESERVED = new Set(['changes']);
 export const MAX_BODY_BYTES = 92160; // 90 KB, as the revisions table's CHECK
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const MAX_NOTE = 200;
+const HISTORY_PAGE = 100; // versions per history page
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
 // Routes that may still be answered, as to a signed-out reader, when the sign-in check fails: open pages only.
 const READ_WITHOUT_ID = new Set(['home', 'page']);
@@ -70,7 +71,7 @@ function allowed(pathname) {
 }
 
 export async function handle(request, env) {
-  const res = await answer(request, env);
+  const res = gzipped(request, await answer(request, env));
   if (request.method !== 'HEAD') return res;
   return new Response(null, { status: res.status, headers: res.headers });
 }
@@ -124,8 +125,10 @@ function idDownView(ctx) {
   return html(messageView(ctx, 'Try again', 'The sign-in check did not answer. Please try again in a minute.'), { status: 503 });
 }
 
-// The notice after a save or restore (the page script clears the saved draft when it sees data-slug on it).
+// The notice after a save or restore (the page script clears the saved draft when it sees data-slug on it). Only for
+// someone signed in: a save needs a member, so on anyone else's screen the address was copied or carried over.
 function noticeOf(ctx) {
+  if (!ctx.who) return {};
   return {
     saved: ctx.query.has('saved'), restored: ctx.query.has('restored'), unchanged: ctx.query.has('unchanged'),
   };
@@ -311,11 +314,16 @@ async function save(ctx, env, { slug }) {
 }
 
 // Section `section` of the revision he opened, found in the current text and unchanged there: its number now, or null
-// (a whole-page edit, the base is gone, the heading moved or went, or someone changed this section too).
+// (a whole-page edit, the base is gone, the heading repeats in the base, moved or went, or someone changed this
+// section too). Nothing he was not shown is ever written: the merge only goes ahead when his section reads exactly as
+// it did when he opened it.
 async function untouchedSection(env, meta, baseRev, section, current) {
   if (section === null || !baseRev) return null;
   const base = await getRevision(env.DB, meta, baseRev);
   if (!base) return null;
+  // A heading that repeats in the version he opened cannot say which of the twins is his (the other person may have
+  // deleted one): ask rather than guess.
+  if (!headingIsUnique(base.body, section)) return null;
   const m = matchSection(base.body, section, current);
   if (m === null) return null;
   const was = getSection(base.body, section);
@@ -347,8 +355,14 @@ async function history(ctx, env, { slug }) {
   const { meta, res } = await readablePage(ctx, env, slug);
   if (res) return res;
   if (!canSeeHistory(ctx.who, meta)) return notAllowed(ctx, meta, historyRefusal(ctx));
-  const list = await listRevisions(env.DB, meta);
-  return reply(ctx, historyView(ctx, { page: meta, list, editable: canEdit(ctx.who, meta) }));
+  // ?before=<id>: the next 100 older versions. One more is read to know whether there are older ones still.
+  const raw = ctx.query.get('before');
+  const before = raw === null ? null : intOrNull(raw);
+  if (raw !== null && before === null) return reply(ctx, messageView(ctx, 'Not found', 'There is no such page of the history.', { href: `/${meta.slug}/history`, label: 'History' }), { status: 404 });
+  const rows = await listRevisions(env.DB, meta, { before, limit: HISTORY_PAGE + 1 });
+  const list = rows.slice(0, HISTORY_PAGE);
+  const older = rows.length > HISTORY_PAGE ? list[list.length - 1].id : null;
+  return reply(ctx, historyView(ctx, { page: meta, list, older, newest: before === null }));
 }
 
 async function loadRevision(ctx, env, slug, id, { needEdit = false } = {}) {

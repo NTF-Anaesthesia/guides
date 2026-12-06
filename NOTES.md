@@ -26,12 +26,24 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   refused save keeps it and a later "Saved." never clears it. Kept through a signed-out page load so a session that
   ran out while typing loses nothing. A tap on Sign out (or "Use another Google account") only marks the tab
   (`guides-signout`); the drafts go on the first page after it with nobody signed in, so cancelling keeps them. Cleared
-  when another member signs in. "Throw it away" on the brought-back note drops one. Tested in `test/script.test.mjs`
-  (the script in a small fake browser).
+  when another member signs in. "Throw it away" on the brought-back note drops one; the same button then reads "Bring
+  it back" until he types or leaves the page (the copy is kept in the page, not in storage). Tested in
+  `test/script.test.mjs` (the script in a small fake browser).
 - Two saves on different sections of a page: if the section he edited is unchanged in the newer version, his section
-  goes onto it (`untouchedSection` in `src/app.js`); the same section changed, or a whole-page edit, is a conflict.
+  goes onto it (`untouchedSection` in `src/app.js`); the same section changed, a whole-page edit, or a heading line that
+  repeats in the version he opened (two "Notes" sections: which one is his cannot be told), is a conflict. Nothing is
+  written that he was not shown in his own section.
 - Saves and Cancel land at the section's heading (`sectionAnchor`); the "Saved." query is taken out of the address by
   the page script. Long guides (three or more main headings) get a folded contents list from the same render.
 - markdown-it is 14.3.3 (fixes the linkify and reference-definition slow paths, GHSA-253c-mchw-3w2r,
   GHSA-38c4-r59v-3vqw, GHSA-gfr2-rv44-r23c); `test/review2.test.mjs` times each advisory input at 90 KB. Section
   titles are trimmed (14.3 keeps a trailing non-breaking space). `wrangler.jsonc` caps CPU at 1 s a request.
+- Timed tests (`test/timing.mjs`): one warm-up, then the fastest of several runs, because a single cold run against a
+  fixed limit failed on GitHub's shared runners. The renderer inputs are timed against harmless text of the same size
+  in the same run (a ratio: 200 for linkify and html inputs, 50 for reference definitions); markdown-it 14.1.0 gave
+  740 to 3300 and 136 to 142, 14.3.3 gives 2 to 50 and 17 to 20 (player1, 7 Dec 2026). A 2 s ceiling backs them up.
+- HTML answers carry `Content-Encoding: gzip` when the browser accepts it (`gzipped()` in `src/http.js`): the runtime
+  compresses as it sends. `no-transform` stays (it keeps Cloudflare's beacon out) and would otherwise stop all
+  compression. `Vary` is `Cookie, Accept-Encoding` on open pages, `Accept-Encoding` elsewhere.
+- "Saved.", "Restored." and "Nothing changed" show only to someone signed in and are left out of the sign-in and
+  sign-out return addresses. History pages hold 100 versions (`?before=<id>` for older ones).

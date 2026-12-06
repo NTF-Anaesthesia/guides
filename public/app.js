@@ -44,9 +44,21 @@ function clearDrafts(keep) {
   if (done && member && pending && pending.startsWith(`${PREFIX}${member}:${done.dataset.slug}:`)) s.removeItem(pending);
 }
 
+// Put words into a live region a moment after the page is drawn: screen readers often skip a region that already
+// held its words when the page loaded.
+function say(el, text) {
+  if (!el) return;
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 150);
+}
+
 // "Saved." and friends say it once: take the notice out of the address (a reload or a copied link would repeat it).
-if (document.querySelector('.guide-notice') && location.search) {
-  try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* old browser: leave it */ }
+{
+  const notice = document.querySelector('.guide-notice');
+  if (notice) say(notice, notice.textContent);
+  if (notice && location.search) {
+    try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* old browser: leave it */ }
+  }
 }
 
 for (const a of document.querySelectorAll('a[href*="/signout"]')) {
@@ -93,25 +105,48 @@ if (form && member) {
     try { saved = JSON.parse(s.getItem(key) || 'null'); } catch { saved = null; }
     const fresh = !form.dataset.nodraft && !document.querySelector('.guide-preview, .guide-error');
     const note = form.querySelector('.guide-draft-note');
-    if (saved && typeof saved.text === 'string' && saved.text !== box.value && fresh) {
-      box.value = saved.text;
-      if (base && saved.base) base.value = saved.base;
-      if (note) note.hidden = false;
-    }
-    // "Throw it away": back to the text as saved on the site, and the kept copy goes.
-    const discard = note && note.querySelector('[data-discard]');
-    if (discard) {
-      discard.addEventListener('click', () => {
-        s.removeItem(key);
-        box.value = box.defaultValue;
-        if (base) base.value = base.defaultValue;
-        note.hidden = true;
-      });
-    }
+    const words = note && note.querySelector('[data-draft-text]');
     const keep = () => {
       try { s.setItem(key, JSON.stringify({ text: box.value, base: base ? base.value : '' })); } catch { /* full: skip */ }
     };
-    box.addEventListener('input', keep);
+    if (saved && typeof saved.text === 'string' && saved.text !== box.value && fresh) {
+      box.value = saved.text;
+      if (base && saved.base) base.value = saved.base;
+      if (note) {
+        note.hidden = false;
+        if (words) say(words, words.textContent);
+      }
+    }
+    // "Throw it away": back to the text as saved on the site. The thrown-away text stays in this page (not in storage)
+    // and the same button brings it back, until he types in the box or leaves the page. Focus stays on the button.
+    const discard = note && note.querySelector('[data-discard]');
+    let putAway = null;
+    if (discard) {
+      discard.addEventListener('click', () => {
+        if (putAway) {
+          box.value = putAway.text;
+          if (base) base.value = putAway.base;
+          putAway = null;
+          keep();
+          discard.textContent = 'Throw it away';
+          say(words, 'Your unsaved text is back in the box.');
+          return;
+        }
+        putAway = { text: box.value, base: base ? base.value : '' };
+        s.removeItem(key);
+        box.value = box.defaultValue;
+        if (base) base.value = base.defaultValue;
+        discard.textContent = 'Bring it back';
+        say(words, 'Thrown away; the box shows the saved text. You can bring yours back until you type.');
+      });
+    }
+    box.addEventListener('input', () => {
+      if (putAway) {
+        putAway = null;
+        if (note) note.hidden = true;
+      }
+      keep();
+    });
     form.addEventListener('submit', (e) => {
       keep();
       if (e.submitter && e.submitter.value === 'save') {

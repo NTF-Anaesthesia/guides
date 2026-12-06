@@ -23,7 +23,7 @@ function samplePaths(env) {
     page: [...slugs.map((s) => `/${s}`), '/no-such-page'],
     edit: [...slugs.map((s) => `/${s}/edit`), ...slugs.map((s) => `/${s}/edit?section=1`), '/no-such-page/edit'],
     save: [...slugs.map((s) => `/${s}/edit`)],
-    history: [...slugs.map((s) => `/${s}/history`), '/no-such-page/history'],
+    history: [...slugs.map((s) => `/${s}/history`), ...slugs.map((s) => `/${s}/history?before=999999`), '/no-such-page/history'],
     revision: revPaths(''),
     restoreAsk: revPaths('/restore'),
     restore: revPaths('/restore'),

@@ -6,14 +6,14 @@
 .guide-card .app-card-actions { position: relative; z-index: 1; }
 .guide-card-title { display: flex; align-items: center; gap: var(--app-s2); }
 .guide-card-title a { color: inherit; text-decoration: none; }
-.guide-card-title a::after { content: ' \2192'; color: var(--app-wine); }
+.guide-card-title a::after { content: ' \2192'; content: ' \2192' / ''; color: var(--app-wine); } /* drawn, not read aloud */
 .guide-card.is-locked .guide-card-title a::after { content: none; }
 .guide-lock { display: inline-flex; color: var(--app-wine); }
 .guide-card-sub { margin: 0; color: var(--app-muted); font-size: var(--app-t-subhead, 15px); }
 .guide-card-sub a { color: var(--app-wine); position: relative; z-index: 1; }
 .guide-card-note { margin: var(--app-s3) 0 0; font-size: var(--app-t-subhead, 15px); color: var(--app-ink-soft); }
 .guide-intro { margin-top: var(--app-s2); }
-.guide-text { max-width: 68ch; }
+.guide-text { max-width: 68ch; overflow-wrap: break-word; } /* a long address or word wraps instead of pushing the page sideways */
 .guide-text h1, .guide-text h2, .guide-text h3 { font-family: var(--app-serif); font-weight: 400; line-height: 1.25; margin: 1.4em 0 0.4em; }
 .guide-text h1 { font-size: var(--app-t-title1, 28px); }
 .guide-text h2 { font-size: var(--app-t-title2, 22px); }
@@ -52,7 +52,7 @@
 .guide-tool { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0;
   border-radius: 10px; background: var(--app-surface); color: var(--app-ink); cursor: pointer; }
 .guide-tool:active { background: var(--app-inset); }
-textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace, monospace); font-size: 16px; line-height: 1.5; }
+textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace, monospace); font-size: max(16px, 1rem); line-height: 1.5; }
 .guide-other textarea.guide-box { min-height: 30vh; }
 .guide-edit-actions { flex-wrap: wrap; }
 .guide-draft-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-s2); margin: 0 0 var(--app-s3);
@@ -61,7 +61,7 @@ textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace
 .guide-preview, .guide-other { margin-top: var(--app-s6); }
 .guide-preview .guide-text { background: var(--app-surface); padding: var(--app-s3) var(--app-s4); border-radius: var(--app-r-lg, 16px); }
 .guide-note { font-style: italic; }
-.guide-diff { font-family: var(--app-mono, ui-monospace, monospace); font-size: 13px; line-height: 1.5; background: var(--app-surface);
+.guide-diff { font-family: var(--app-mono, ui-monospace, monospace); font-size: var(--app-t-footnote, 13px); line-height: 1.5; background: var(--app-surface);
   border-radius: 12px; padding: var(--app-s2) 0; overflow-x: auto; margin: var(--app-s2) 0 var(--app-s4); }
 .guide-diff-line { display: block; padding: 0 var(--app-s3) 0 28px; white-space: pre-wrap; overflow-wrap: anywhere; text-decoration: none; position: relative; }
 .guide-diff-sign { position: absolute; left: 10px; }
@@ -70,8 +70,19 @@ textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace
 .guide-diff-line.is-same { color: var(--app-muted); }
 .guide-diff-fold { padding: 2px var(--app-s3); color: var(--app-muted); font-style: italic; background: var(--app-inset); }
 .guide-whole { margin-top: var(--app-s6); }
-.guide-whole summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s2) 0; }
+.guide-whole summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s2) 0; min-height: 44px; box-sizing: border-box; }
 .guide-toc { margin: 0 0 var(--app-s4); padding: 0 var(--app-s3); border-radius: 12px; background: var(--app-surface); }
 .guide-toc summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s3) 0; min-height: 44px; box-sizing: border-box; }
 .guide-toc ol { margin: 0; padding: 0 0 var(--app-s3) var(--app-s4); }
 .guide-toc li a { display: block; padding: 10px 0; color: var(--app-ink); overflow-wrap: anywhere; }
+
+/* Paper: no edit controls, folds or buttons; link addresses written out; wide tables and code wrap instead of being cut. */
+@media print {
+  .guide-pencil, .guide-toc, .guide-actions, .guide-toolbar, .guide-draft-note, .guide-edit-actions, .guide-foot { display: none !important; }
+  .guide-text a[href^="http"]::after, .guide-text a[href^="mailto:"]::after, .guide-text a[href^="tel:"]::after {
+    content: " (" attr(href) ")"; font-size: 0.85em; color: var(--app-muted); overflow-wrap: anywhere; }
+  .guide-text table { display: table; table-layout: fixed; width: 100%; overflow: visible; }
+  .guide-text th, .guide-text td { overflow-wrap: anywhere; }
+  .guide-text pre, .guide-diff { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .guide-whole[open] summary { display: none; }
+}

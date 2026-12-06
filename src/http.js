@@ -27,7 +27,8 @@ export function headers({ private: priv = true, type = 'text/html; charset=utf-8
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': CSP,
   });
-  if (!priv) h.set('Vary', 'Cookie');
+  // Open pages differ by cookie (signed in or not); every page by whether it went out compressed (see gzipped()).
+  h.set('Vary', priv ? 'Accept-Encoding' : 'Cookie, Accept-Encoding');
   for (const c of cookies) if (c) h.append('Set-Cookie', c);
   return h;
 }
@@ -38,4 +39,17 @@ export function html(body, { status = 200, private: priv = true, cookies = [] } 
 
 export function redirect(location, status = 302) {
   return new Response(null, { status, headers: { Location: location, 'Cache-Control': 'private, no-store, no-transform' } });
+}
+
+// Pages go out compressed. no-transform (above) stops Cloudflare compressing them on the way, so the Worker says
+// "gzip" itself and the runtime compresses the body as it sends it. Only for HTML with a body, and only when the
+// browser said it takes gzip.
+export function gzipped(request, res) {
+  const accepts = /\bgzip\b/i.test(request.headers.get('Accept-Encoding') || '');
+  const type = res.headers.get('Content-Type') || '';
+  if (!accepts || !type.startsWith('text/html') || res.status === 204 || res.status === 304 || res.status < 200) return res;
+  if (res.status >= 300 && res.status < 400) return res;
+  if (res.headers.has('Content-Encoding')) return res;
+  res.headers.set('Content-Encoding', 'gzip');
+  return res;
 }

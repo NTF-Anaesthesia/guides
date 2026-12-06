@@ -7,6 +7,7 @@ import { renderMarkdown, headingId } from '../src/render.js';
 import { replaceSection } from '../src/sections.js';
 import { saveRevision, getPageMeta } from '../src/store.js';
 import { req, testEnv } from './helpers.mjs';
+import { best, bestAsync } from './timing.mjs';
 
 async function current(env, slug) {
   return env.DB.raw.prepare('SELECT r.id, r.body, r.author_name FROM pages p JOIN revisions r ON r.id = p.current_rev WHERE p.slug = ?').get(slug);
@@ -22,7 +23,8 @@ function setBody(env, slug, body, author = 'Setup') {
 
 const get = (env, path, identity = 'signedout') => handle(req(path, { identity }), env);
 const post = (env, path, identity, form, headers = {}) => handle(req(path, { identity, method: 'POST', form, headers }), env);
-const ms = (fn) => { const t = performance.now(); fn(); return performance.now() - t; };
+// Fastest of three runs after a warm-up (test/timing.mjs). The old code took seconds on each of these.
+const ms = (fn) => best(fn);
 
 // --- Editor names ----------------------------------------------------------------------------------------------------
 
@@ -78,10 +80,8 @@ test('a long run of spaces or line breaks does not stall the section code or the
   assert.ok(t < 300, `replaceSection took ${Math.round(t)} ms`);
   const env = testEnv();
   setBody(env, 'resident', `# Head${' '.repeat(80000)}x\n\ntext\n`);
-  const t0 = performance.now();
-  const res = await get(env, '/resident/edit?section=1', 'resident');
-  await res.text();
-  assert.ok(performance.now() - t0 < 500, 'edit form took too long');
+  const took = await bestAsync(async () => (await get(env, '/resident/edit?section=1', 'resident')).text());
+  assert.ok(took < 500, `edit form took ${Math.round(took)} ms`);
 });
 
 test('the size cap comes before preview and section work', async () => {

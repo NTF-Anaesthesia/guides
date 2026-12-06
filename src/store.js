@@ -33,11 +33,13 @@ export async function previousRevision(db, page, id) {
     .bind(page.id, id).first();
 }
 
-// Newest first, without the text.
-export async function listRevisions(db, page, limit = 200) {
-  const { results } = await db.prepare(
-    'SELECT id, author_name, at, note, length(CAST(body AS BLOB)) AS size FROM revisions WHERE page = ? ORDER BY id DESC LIMIT ?',
-  ).bind(page.id, limit).all();
+// Newest first, without the text: `limit` versions older than `before` (a revision id), or the newest ones.
+export async function listRevisions(db, page, { before = null, limit = 100 } = {}) {
+  const { results } = before
+    ? await db.prepare('SELECT id, author_name, at, note FROM revisions WHERE page = ? AND id < ? ORDER BY id DESC LIMIT ?')
+      .bind(page.id, before, limit).all()
+    : await db.prepare('SELECT id, author_name, at, note FROM revisions WHERE page = ? ORDER BY id DESC LIMIT ?')
+      .bind(page.id, limit).all();
   return results || [];
 }
 
