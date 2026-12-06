@@ -1,0 +1,64 @@
+// Test helpers: the D1 stand-in with the real migrations, and a fake ntf-id binding. Made-up people and text only.
+import { fakeD1 } from './d1.mjs';
+
+// Cookie value -> who, as ntf-id's session() would answer. Made-up members.
+export const PEOPLE = {
+  none: { id: 101, name: 'Nora Lim', email: 'nora.lim@example.com', level: 'none', rank: 0, tags: [], admin: false },
+  resident: { id: 102, name: 'Ravi Kumar', email: 'ravi.kumar@example.com', level: 'resident', rank: 1, tags: [], admin: false },
+  senior: { id: 103, name: 'Siti Rahman', email: 'siti.rahman@example.com', level: 'senior', rank: 2, tags: [], admin: false },
+  consultant: { id: 104, name: 'Chen Wei', email: 'chen.wei@example.com', level: 'consultant', rank: 3, tags: [], admin: false },
+  admin: { id: 105, name: 'Ada Ong', email: 'ada.ong@example.com', level: 'none', rank: 0, tags: [], admin: true },
+};
+
+export const IDENTITIES = ['signedout', 'none', 'resident', 'senior', 'consultant'];
+
+export function cookieFor(identity) {
+  return identity === 'signedout' ? '' : `other=1; __Secure-ntf_sid=tok-${identity}`;
+}
+
+export function fakeId({ fail = false, renew = null } = {}) {
+  const calls = [];
+  return {
+    calls,
+    async sessionAndCookie(cookie) {
+      calls.push(cookie);
+      if (fail) throw new Error('binding down');
+      const m = String(cookie || '').match(/__Secure-ntf_sid=tok-([a-z]+)/);
+      const who = m && PEOPLE[m[1]] ? { ...PEOPLE[m[1]] } : null;
+      return { who, setCookie: who && renew ? renew : null };
+    },
+  };
+}
+
+export function testEnv(over = {}) {
+  return { DB: fakeD1(), ID: fakeId(), ID_ORIGIN: 'https://id.anantf.com', ...over };
+}
+
+export function req(path, { identity = 'signedout', method = 'GET', headers = {} } = {}) {
+  const h = new Headers(headers);
+  const c = cookieFor(identity);
+  if (c) h.set('Cookie', c);
+  return new Request(`https://guides.anantf.com${path}`, { method, headers: h });
+}
+
+// Gives every page a current revision whose body (and note) carries an invented marker; returns slug -> marker.
+export function plantMarkers(env) {
+  const db = env.DB.raw;
+  db.prepare("INSERT INTO pages (space, slug, title, summary, read_level, edit_level, position) VALUES " +
+    "('guides', 'any-member', 'Signed-in page', 'For anyone signed in.', 'signedin', 'signedin', 9)").run();
+  const markers = {};
+  for (const p of db.prepare("SELECT id, slug FROM pages WHERE space = 'guides'").all()) {
+    const marker = `ZQX${p.slug.replace(/-/g, '').toUpperCase()}MARK${p.id}`;
+    markers[p.slug] = marker;
+    const body = `# Heading ${marker}\n\nSome invented text ${marker} with a [link](https://example.com/${marker}).\n\n` +
+      `| a | b |\n|---|---|\n| ${marker} | 2 |\n`;
+    const r = db.prepare('INSERT INTO revisions (page, body, author, author_name, at, note) VALUES (?, ?, 1, ?, ?, ?)')
+      .run(p.id, body, `Author ${marker}`, Date.now(), `note ${marker}`);
+    db.prepare('UPDATE pages SET current_rev = ? WHERE id = ?').run(Number(r.lastInsertRowid), p.id);
+  }
+  return markers;
+}
+
+export function pagesOf(env) {
+  return env.DB.raw.prepare("SELECT slug, read_level FROM pages WHERE space = 'guides'").all();
+}

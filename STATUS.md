@@ -1,16 +1,20 @@
 # guides: status
 
 ## Now
-- Repo created 6 Dec 2026 from the template; nothing built yet. The Worker has no config yet, so `deploy.yml` skips.
+- Live at https://guides.anantf.com (6 Dec 2026): home with five cards and the reading side, levels checked on the
+  server through `ntf-id`. Pages hold placeholder text until the guide text is imported.
 
 ## Waiting on the owners
 - Nothing recorded here yet.
 
 ## Next
-1. First build step: `wrangler.jsonc`, `tools/check.mjs`, the first routes.
+1. Wiki editing: section edit, preview, history, restore, recent changes.
+2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 6 Dec 2026: reading side, level matrix, renderer with hostile-input tests, deploy workflow fixed (it skipped every deploy).
 - 6 Dec 2026: repo created and filled from the template.
 
 ## Decisions
-- Dated decisions go here, newest last.
+- 6 Dec 2026: a reader below a page's level gets a padlock page with status 403 (browsers log the 403 in the console).
+- 6 Dec 2026: images are off in the renderer for now (the CSP allows images from this site only).

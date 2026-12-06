@@ -1,7 +1,7 @@
 # guides
 
 Instructions for every AI assistant working here (Claude Code reads this through `CLAUDE.md`).
-Members' guides wiki for the department, planned at https://guides.anantf.com (https://anantf.com/guides forwards
+Members' guides wiki for the department, at https://guides.anantf.com (https://anantf.com/guides forwards
 there): open how-to pages for everyone and members-only guides behind the shared sign-in (`NTF-Anaesthesia/ntf-id`).
 Pages and their history live in the Worker's D1 database, never in this repo. Deployed by GitHub Actions
 (`deploy.yml`) as the Worker `guides`.
@@ -29,7 +29,13 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
 
 ## Checks before merging
 
-None yet: the first build step adds `tools/check.mjs` (run by `.github/workflows/checks.yml`) and lists its commands here.
+- `node tools/check.mjs` (run by `.github/workflows/checks.yml`): syntax of every source file, then the unit tests
+  (`node:sqlite` stands in for D1 with the real migrations; Node 22 or later). Includes the level matrix
+  (`test/levels.test.mjs`): every route in `src/app.js` `ROUTES` must have an entry there, or the test fails.
+- New table or column: a new file in `migrations/`, applied with `npx wrangler d1 migrations apply guides --remote`
+  **before** merging (the deploy workflow does not apply migrations).
+- After a deploy: `TEST_DOOR_SECRET=... node tools/live-check.mjs` (ntf-id's test-door bots at every level) and read
+  the Deploy run's log for `Uploaded guides`, not just the green tick.
 
 ## Working with the maintainers
 
