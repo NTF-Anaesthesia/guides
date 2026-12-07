@@ -139,6 +139,7 @@ test('a screen sliding in while its part loads covers the whole window, not just
       if (performance.now() - t0 < 1200) requestAnimationFrame(look); else done(out);
     };
     requestAnimationFrame(look);
+    setTimeout(() => done(out), 3000);   // ends even if frames stop (a hidden window)
   }));
   expect(frames.some((f) => f.empty), 'a new screen showed while its part had not arrived yet').toBe(true);
   for (const f of frames) expect(f.bottom, `the new screen reaches the foot of the window (${f.cls})`).toBeGreaterThanOrEqual(f.inner);
