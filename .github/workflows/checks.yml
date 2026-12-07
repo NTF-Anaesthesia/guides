@@ -21,6 +21,6 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.APP_WIKI_DEPLOY_KEY }}
       - name: Install (app-wiki from package-lock.json)
-        run: npm ci --omit=dev --no-audit --no-fund
+        run: node tools/install.mjs --omit=dev
       - name: Repo checks
         run: if [ -f tools/check.mjs ]; then node tools/check.mjs; else echo "No tools/check.mjs yet"; fi

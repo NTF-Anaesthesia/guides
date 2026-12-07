@@ -1,5 +1,5 @@
 // Browser tests for the guides shell, on a maintainer's machine only (no GitHub job: owner, 7 Dec 2026). Needs the
-// dev dependencies (npm ci) and a Chromium (PW_CHROMIUM, else Playwright's own), and the network for core.anawj.com.
+// dev dependencies (npm run install-deps) and a Chromium (PW_CHROMIUM, else Playwright's own), and the network for core.anawj.com.
 //   npm run e2e       (E2E_PORT picks the port, default 4392)
 import { defineConfig } from '@playwright/test';
 

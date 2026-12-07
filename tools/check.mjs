@@ -1,4 +1,4 @@
-// Repo checks (run by .github/workflows/checks.yml after npm ci): syntax of every source file and the page scripts, then the unit tests.
+// Repo checks (run by .github/workflows/checks.yml after tools/install.mjs): syntax of every source file and the page scripts, then the unit tests.
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 

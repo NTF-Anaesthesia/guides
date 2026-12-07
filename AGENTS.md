@@ -34,7 +34,7 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
 
 ## Checks before merging
 
-- `npm ci` once (installs app-wiki from its private repo: needs read access, or the deploy key in Actions), then
+- `npm run install-deps` once (`npm ci` through `tools/install.mjs`; installs app-wiki from its private repo: needs read access, or the deploy key in Actions), then
   `node tools/check.mjs` (run by `.github/workflows/checks.yml`): syntax of every source file, then the unit tests
   (`node:sqlite` stands in for D1 with the real migrations; Node 22 or later). Includes the level matrix
   (`test/levels.test.mjs`): every route in `src/app.js` `ROUTES` must have an entry there, or the test fails.

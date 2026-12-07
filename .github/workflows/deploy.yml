@@ -49,7 +49,7 @@ jobs:
           ssh-private-key: ${{ secrets.APP_WIKI_DEPLOY_KEY }}
       - name: Install (app-wiki from package-lock.json)
         if: steps.gate.outputs.go == 'true'
-        run: npm ci --omit=dev --no-audit --no-fund
+        run: node tools/install.mjs --omit=dev
       # The unit tests run again here, so a merge whose checks failed never reaches the live guides.
       # Urgent rollback without GitHub: the by-hand deploy in the README.
       - name: Unit tests

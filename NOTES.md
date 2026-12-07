@@ -5,7 +5,7 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - Installable web apps stay installable but are never prompted (see `AGENTS.md`). The prompt is cancelled in
   `public/app.js`, not inline, because the Content-Security-Policy allows no inline script. `public/sw.js` caches
   nothing, so locked pages are never stored on a device.
-- app-wiki (the wiki's code, private) installs with `npm ci` over SSH: GitHub Actions uses a read-only deploy key on
+- app-wiki (the wiki's code, private) installs with `node tools/install.mjs` (`npm ci` with npm's preparing of git packages off, since app-wiki's dev packages are private: see the file) over SSH: GitHub Actions uses a read-only deploy key on
   `flamingbeing/app-wiki` whose private half is the secret `APP_WIKI_DEPLOY_KEY` here (made 7 Dec 2026; to rotate:
   ask the owner). Locally, any GitHub login with read access works
   (`git config --global url."https://github.com/".insteadOf ssh://git@github.com/` if SSH is not set up).
