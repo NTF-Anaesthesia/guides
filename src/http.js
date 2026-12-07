@@ -5,7 +5,7 @@ export const KIT = 'https://design.anantf.com/v1/app.css';
 // The owner's core, pinned (never a moving address): app-ui's router and app-wiki's screens and styles. public/app.js
 // imports the same two addresses; test/shell.test.mjs keeps them, and CORE_WIKI and the app-wiki in package.json, in step.
 export const CORE = 'https://core.anawj.com';
-export const CORE_UI = `${CORE}/ui/1.0.0-rc.150/`;
+export const CORE_UI = `${CORE}/ui/1.0.0-rc.152/`;
 export const CORE_WIKI = `${CORE}/wiki/0.1.0/`;
 
 // The core host is the one script and style source besides this site (the router and the wiki's screens).

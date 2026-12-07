@@ -7,11 +7,17 @@
 ## Waiting on the owners
 - Nothing recorded here yet.
 
+## Waiting on core
+- A short screen sliding away (Back) full height: app-ui covers a screen sliding in or loading (rc.152), not one
+  sliding away; `public/app.css` keeps its `.ui-screen.is-leaving` rule until core does.
+
 ## Next
 1. Wiki editing: section edit, preview, history, restore, recent changes.
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: app core rc.152 (PR #15; rc.150 in #13, the app's own full-height rule in #14): a screen sliding in or
+  still loading fills the window from core, so the app keeps only its rule for a screen sliding away.
 - 7 Dec 2026: guides on the owner's core (PR #10): the wiki's server code from app-wiki 0.1.0 (installed with a
   read-only deploy key), an app shell on app-ui's router (Back, Forward, scroll and the iPhone edge swipe; screens
   drawn in place as page parts), Settings with core's About group and the update prompt (sw.js stamped at deploy);

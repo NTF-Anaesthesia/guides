@@ -5,10 +5,10 @@
 // Settings and the update prompt are app core's too (its settings screen and update/register.js), loaded on first use.
 // Installable, never prompted. Imported by full address: an inline import map is an inline script, which the CSP
 // refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
-import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.150/ui/router.js';
+import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.152/ui/router.js';
 import { wikiScreens } from 'https://core.anawj.com/wiki/0.1.0/screens/index.js';
 
-const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.150/';
+const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.152/';
 
 // The browser's install prompt is never shown: installable, never prompted (AGENTS.md).
 addEventListener('beforeinstallprompt', (e) => e.preventDefault());
