@@ -146,3 +146,45 @@ test('a screen sliding in while its part loads covers the whole window, not just
   await expect(top(page)).toContainText('Line 6 of part 12');
   await settled(page);
 });
+
+test('while a slow part loads, the empty screen shows core\'s loading ring, spinning', async ({ page }) => {
+  // guides links app-ui's screens.css alone (no theme.css or ui.css): before rc.153 the ring's border read --text, which
+  // only theme.css sets, so the whole border dropped (style none) and nothing showed; its keyframes were in ui.css.
+  await page.goto('/');
+  await expect(top(page)).toContainText('Leave and call requests');
+  await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue(); });
+  const ring = await page.evaluate(() => new Promise((done) => {
+    document.querySelector('#main > .ui-screen.is-top a[href="/baby-mo"]').click();
+    setTimeout(() => {
+      const s = document.querySelector('#main > .ui-screen.is-busy');
+      const st = s && getComputedStyle(s, '::before');
+      done(st && { empty: !s.textContent.trim(), content: st.content, style: st.borderTopStyle, width: st.borderTopWidth,
+        two: st.borderTopColor !== st.borderLeftColor, spin: /spin/.test(st.animationName), shown: Number(st.opacity) > 0 });
+    }, 700);
+  }));
+  expect(ring).toEqual({ empty: true, content: '""', style: 'solid', width: '3px', two: true, spin: true, shown: true });
+  await expect(top(page)).toContainText('Old second text');
+  await settled(page);
+});
+
+test('a short screen sliding away (Back) covers the whole window while it slides', async ({ page }) => {
+  // Back from a short guide: the screen leaving slid as a 60vh box, the page under it showing below; core fills the
+  // window for a screen sliding away since rc.154 (guides kept its own rule for it until then).
+  await page.goto('/');
+  await expect(top(page)).toContainText('Leave and call requests');
+  await page.evaluate(() => scrollTo(0, 300));
+  await page.evaluate(() => document.querySelector('#main > .ui-screen.is-top a[href="/baby-mo"]').click());
+  await expect(top(page)).toContainText('Old second text');
+  await settled(page);
+  const o = await page.evaluate(() => new Promise((done) => {
+    const s = document.querySelector('#main > .ui-screen.is-top');
+    document.getElementById('bar-back').click();   // the bar's Back, clicked in place
+    setTimeout(() => {
+      const r = s.getBoundingClientRect();
+      done({ leaving: s.classList.contains('is-leaving'), bottom: Math.round(r.bottom), inner: innerHeight });
+    }, 60);
+  }));
+  expect(o.leaving, 'mid-slide').toBe(true);
+  expect(o.bottom, 'the screen leaving reaches the foot of the window').toBeGreaterThanOrEqual(o.inner);
+  await settled(page);
+});
