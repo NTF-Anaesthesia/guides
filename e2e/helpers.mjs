@@ -35,7 +35,7 @@ export const scrollTo = async (page, y) => {
   await page.waitForTimeout(300); // the router keeps the scroll a little after it stops
 };
 export const scrollY = (page) => page.evaluate(() => Math.round(window.scrollY));
-// the push or pop slide is over (app-ui rc.149 loses the screen if Forward comes mid-slide: reported for app-ui)
+// the push or pop slide is over (a test reads the screens as they rest)
 export const settled = (page) => expect(page.locator('#main > .ui-screen.is-leaving, #main > .ui-screen.is-entering, #main > .ui-screen.is-under')).toHaveCount(0);
 // a mark on the window: still there = no page load happened in between
 export const mark = (page) => page.evaluate(() => { window.__same = 'yes'; });
