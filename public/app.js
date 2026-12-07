@@ -1,241 +1,192 @@
-// The only script on guides.anantf.com. Installable, never prompted. On edit pages: the small toolbar and the
-// unsaved-text keeper. It never turns Markdown into HTML (the Worker draws every preview). Unsaved text lives in this
-// tab's sessionStorage only, keyed to the signed-in member. It is cleared when a different member is signed in, on the
-// first page with nobody signed in after Sign out was tapped (not on the tap itself, so cancelling keeps it), and once
-// the Worker confirms the save just sent ("Saved." on the very next page). It is kept through a page where nobody is
-// signed in without a Sign out (a session that ran out while typing), so it comes back after signing in again.
+// The only script on guides.anantf.com: the app shell. app-ui's router (the owner's core, pinned) holds the screens,
+// Back, Forward and each screen's scroll; app-wiki's screens fetch each next screen as a part the Worker draws
+// (/_part<address>; Markdown is drawn on the server only, never here) and keep unsaved text, as this script used to.
+// The page the server drew is the first screen (adopted), so a page works whole before this runs and without it.
+// Settings and the update prompt are app core's too (its settings screen and update/register.js), loaded on first use.
+// Installable, never prompted. Imported by full address: an inline import map is an inline script, which the CSP
+// refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
+import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.149/ui/router.js';
+import { wikiScreens } from 'https://core.anawj.com/wiki/0.1.0/screens/index.js';
+
+const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.149/';
+
+// The browser's install prompt is never shown: installable, never prompted (AGENTS.md).
 addEventListener('beforeinstallprompt', (e) => e.preventDefault());
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS press states
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-const PREFIX = 'guides-draft:';
-const PENDING = 'guides-pending'; // the draft key of a save sent, read (and dropped) by the very next page
-const SIGNOUT = 'guides-signout'; // Sign out was tapped in this tab
-const member = document.body ? document.body.dataset.member || '' : '';
+const host = /** @type {HTMLElement} */ (document.getElementById('main'));
+const backLink = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-back'));
+const account = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-account'));
+const HOME_LEAD = { href: 'https://anantf.com/', label: 'anantf.com' };
+// The server named Back for the first screen (its parent's title); later screens name it after the screen underneath.
+const first = { screen: host.querySelector('.ui-screen'), href: backLink?.getAttribute('href') || '', label: backLink?.textContent || '' };
+/** Back's words for an address with no screen drawn for it yet @param {string} to */
+const labelFor = (to) => (to === '/' ? 'Guides' : to === '/settings' ? 'Settings' : /\/history(\?|$)/.test(to) ? 'History' : /\/rev\/\d+$/.test(to) ? 'Version' : 'Back');
 
-function store() {
-  try { return window.sessionStorage; } catch { return null; }
-}
-
-function clearDrafts(keep) {
-  const s = store();
-  if (!s) return;
-  for (let i = s.length - 1; i >= 0; i--) {
-    const k = s.key(i);
-    if (k && k.startsWith(PREFIX) && !(keep && k.startsWith(`${PREFIX}${keep}:`))) s.removeItem(k);
+// The query words a return address keeps (as src/views.js backUrl): only section and before, only as numbers.
+const BACK_KEYS = { section: /^(0|[1-9][0-9]{0,4})$/, before: /^[1-9][0-9]{0,9}$/ };
+/** This site's address for a screen, as the way back from the sign-in site @param {string} url */
+function backUrl(url) {
+  const here = new URL(url, location.origin);
+  const u = new URL(here.pathname, location.origin);
+  for (const [k, ok] of Object.entries(BACK_KEYS)) {
+    const v = here.searchParams.get(k);
+    if (v !== null && ok.test(v)) u.searchParams.set(k, v);
   }
+  return u.href;
 }
 
-{
-  const s = store();
-  // After a tap on Sign out (or "Use another Google account"): a page with nobody signed in means it went through.
-  if (s && s.getItem(SIGNOUT)) {
-    if (!member) clearDrafts(null);
-    s.removeItem(SIGNOUT);
+// Which address each screen shows (the router marks a screen with its route's pattern, not its address).
+/** @type {WeakMap<Element, string>} */
+const urls = new WeakMap();
+
+const fullTitle = (/** @type {string} */ t) => (t === 'Guides' ? 'NTF guides' : `${t} · NTF guides`);
+
+// The bar follows the screen showing: its title in the tab, Back named after the screen it goes to (the home page
+// leads to anantf.com instead), and Sign in / Sign out coming back to this screen.
+function bar() {
+  const cur = router.current();
+  if (!cur) return;
+  urls.set(cur.screen, cur.url);
+  const title = cur.screen.dataset.title || '';
+  if (title) document.title = fullTitle(title);
+  if (backLink) {
+    const to = router.backTarget();
+    if (cur.route.path === '/' || !to) {
+      backLink.href = HOME_LEAD.href;
+      backLink.textContent = HOME_LEAD.label;
+      delete backLink.dataset.back;
+    } else {
+      const under = router.screens().find((el) => el !== cur.screen && urls.get(el) === to);
+      backLink.href = to;
+      backLink.textContent = under?.dataset.title
+        || (cur.screen === first.screen && to === first.href && first.label ? first.label : labelFor(to));
+      backLink.dataset.back = '1';
+    }
   }
-  // Drafts of anyone but the member signed in now go.
-  if (member) clearDrafts(member);
-
-  // The page right after a Save: if it says the save went through (or had nothing to save) for that page, its draft is
-  // done. Any other page (a refused save, a later visit) only drops the mark, so a later "Saved." never clears it.
-  const pending = s && s.getItem(PENDING);
-  if (s) s.removeItem(PENDING);
-  const done = document.querySelector('.guide-notice[data-done]');
-  if (done && member && pending && pending.startsWith(`${PREFIX}${member}:${done.dataset.slug}:`)) s.removeItem(pending);
-}
-
-// Put words into a live region a moment after the page is drawn: screen readers often skip a region that already
-// held its words when the page loaded.
-function say(el, text) {
-  if (!el) return;
-  el.textContent = '';
-  setTimeout(() => { el.textContent = text; }, 150);
-}
-
-// "Saved." and friends say it once: take the notice out of the address (a reload or a copied link would repeat it).
-{
-  const notice = document.querySelector('.guide-notice');
-  if (notice) say(notice, notice.textContent);
-  if (notice && location.search) {
-    try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* old browser: leave it */ }
-  }
-}
-
-for (const a of document.querySelectorAll('a[href*="/signout"]')) {
-  a.addEventListener('click', () => { try { store().setItem(SIGNOUT, '1'); } catch { /* no storage */ } });
-}
-
-// The server never sees the #section of the address, so sign-in links add it to their way back (inside the inner
-// sign-in of "Use another Google account" too): a shared link to a heading in a locked guide lands at that heading.
-function withHash(href) {
-  const h = location.hash;
-  if (!h || h.length < 2) return href;
-  try {
-    const u = new URL(href, location.href);
+  if (account) {
+    const u = new URL(account.href);
     const back = u.searchParams.get('return');
-    if (!back) return href;
-    const r = new URL(back);
-    let target = r;
-    if (r.pathname === '/signin' && r.searchParams.get('return')) target = new URL(r.searchParams.get('return'));
-    if (target.origin !== location.origin) return href;
-    target.hash = h;
-    if (target !== r) r.searchParams.set('return', target.href);
-    u.searchParams.set('return', r.href);
-    return u.href;
+    // "Sign out" and "Sign in" both carry a return address; keep the link's own site and only change where it returns.
+    if (back !== null) {
+      u.searchParams.set('return', backUrl(cur.url));
+      account.href = u.href;
+    }
+  }
+}
+
+// ---- Settings: app core's settings screen. Guides keeps no options of its own, so it is core's About group: Install
+// this app (until installed), the version, Check for updates and the About sheet. The frame is the server's
+// (src/views.js SETTINGS_BODY: a cold load or a reload draws it whole); a Settings screen opened in the page draws the
+// same frame here.
+const SETTINGS_BODY = '<h1 class="app-large-title">Settings</h1><div class="guide-settings" data-guide-settings></div>';
+const NO_OPTIONS = {
+  get: () => undefined, set: async () => {}, watch: () => () => {}, activeProfile: () => null, profile: async () => {},
+  isCustom: () => false, profiles: () => [], exportFile: () => '{}', importFile: async () => ({ changed: [], dropped: [] }), addable: () => null,
+};
+/** Puts core's settings screen in the frame @param {HTMLElement} screen @param {AbortSignal} [signal] */
+async function mountSettings(screen, signal) {
+  const box = /** @type {HTMLElement | null} */ (screen.querySelector('[data-guide-settings]'));
+  if (!box || box.dataset.mounted) return;
+  box.dataset.mounted = '1';
+  try {
+    const { settingsScreen } = await import(`${CORE_UI}ui/settings-screen.js`);
+    if (signal?.aborted || !box.isConnected) return;
+    const stop = settingsScreen(box, {
+      settings: NO_OPTIONS, file: false, sections: [],
+      // install: false: installable, never prompted, no install button (AGENTS.md)
+      about: { name: 'NTF guides', update: updateApi, install: false },
+      labels: { checkButton: 'Check' },
+    });
+    signal?.addEventListener('abort', stop, { once: true }); // the screen was dropped or drawn again
   } catch {
-    return href;
+    delete box.dataset.mounted;
+    box.innerHTML = '<p class="app-text">Settings could not load. Check the connection, then try again.</p>';
   }
 }
-document.addEventListener('click', (e) => {
-  const a = e.target && e.target.closest ? e.target.closest('a[href*="/signin"], a[href*="/signout"]') : null;
-  if (a) a.href = withHash(a.getAttribute('href'));
-}, true);
+const settingsRoute = {
+  path: '/settings',
+  parent: () => '/',
+  /** @param {HTMLElement} screen @param {any} _m @param {{ signal: AbortSignal }} ctx */
+  render: (screen, _m, ctx) => {
+    screen.innerHTML = SETTINGS_BODY;
+    screen.dataset.title = 'Settings';
+    return mountSettings(screen, ctx?.signal);
+  },
+};
 
-// Back to a page kept whole by the browser (Safari keeps even private, no-store pages in its back/forward cache): no
-// script runs again, so a signed-in page could show after Sign out with nothing checking it. Any page drawn for a
-// member is loaded afresh instead; unsaved text comes back from this tab's storage.
-addEventListener('pageshow', (e) => { if (e && e.persisted && member) location.reload(); });
-
-const form = document.querySelector('form.guide-edit');
-if (form && member) {
-  // Offline (the browser says so): the first tap sends nothing, says so and keeps the text. Runs before the handlers
-  // below, so no save is marked as sent. The browser can be wrong about being offline, so a second tap is sent anyway.
-  // The text is already kept in this tab by the input handler.
-  addEventListener('online', () => { delete form.dataset.offlineWarned; });
-  form.addEventListener('submit', (e) => {
-    if (navigator.onLine !== false || form.dataset.offlineWarned) return;
-    form.dataset.offlineWarned = '1';
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    let msg = form.querySelector('.guide-offline');
-    if (!msg) {
-      msg = document.createElement('p');
-      msg.className = 'guide-error guide-offline';
-      msg.setAttribute('role', 'alert');
-      form.prepend(msg);
-    }
-    say(msg, 'You seem to be offline, so nothing was sent. Your text is kept in this tab. Tap Save again to try anyway.');
-  });
-
-  const box = form.querySelector('textarea[name="body"]');
-  const base = form.querySelector('input[name="base_rev"]');
-  const key = `${PREFIX}${member}:${form.dataset.draft}`;
-  const s = store();
-
-  // Bring back text typed earlier in this tab, with the revision it was typed against (so a stale one still meets the
-  // conflict check). Not on a page where the Worker already handed back the member's text (preview, conflict).
-  if (s && box) {
-    let saved = null;
-    try { saved = JSON.parse(s.getItem(key) || 'null'); } catch { saved = null; }
-    const fresh = !form.dataset.nodraft && !document.querySelector('.guide-preview, .guide-error');
-    const note = form.querySelector('.guide-draft-note');
-    const words = note && note.querySelector('[data-draft-text]');
-    const keep = () => {
-      try { s.setItem(key, JSON.stringify({ text: box.value, base: base ? base.value : '' })); } catch { /* full: skip */ }
-    };
-    if (saved && typeof saved.text === 'string' && saved.text !== box.value && fresh) {
-      box.value = saved.text;
-      if (base && saved.base) base.value = saved.base;
-      if (note) {
-        note.hidden = false;
-        if (words) say(words, words.textContent);
-      }
-    }
-    // "Throw it away": back to the text as saved on the site. The thrown-away text stays in this page (not in storage)
-    // and the same button brings it back, until he types in the box or leaves the page. Focus stays on the button.
-    const discard = note && note.querySelector('[data-discard]');
-    let putAway = null;
-    if (discard) {
-      discard.addEventListener('click', () => {
-        if (putAway) {
-          box.value = putAway.text;
-          if (base) base.value = putAway.base;
-          putAway = null;
-          keep();
-          discard.textContent = 'Throw it away';
-          say(words, 'Your unsaved text is back in the box.');
-          return;
-        }
-        putAway = { text: box.value, base: base ? base.value : '' };
-        s.removeItem(key);
-        box.value = box.defaultValue;
-        if (base) base.value = base.defaultValue;
-        discard.textContent = 'Bring it back';
-        say(words, 'Thrown away; the box shows the saved text. You can bring yours back until you type.');
-      });
-    }
-    box.addEventListener('input', () => {
-      if (putAway) {
-        putAway = null;
-        if (note) note.hidden = true;
-      }
-      keep();
+// ---- Updates: app core's update/register.js over public/sw.js, which caches nothing (locked pages are never stored on
+// a device) and only carries the version (tools/stamp-versions.mjs, at each deploy). A new version takes over at once;
+// the page reloads by itself only when that loses nothing: no Save on its way, no unsaved text in the box showing.
+// It is checked for when the tab comes back to the front, on coming back online, and every few hours.
+/** @type {any} */
+let updates = null;
+function canReload() {
+  const cur = router.current();
+  if (!cur) return true;
+  const form = /** @type {HTMLFormElement | null} */ (cur.screen.querySelector('form.guide-edit'));
+  if (form?.dataset.sent) return false;
+  return ![...cur.screen.querySelectorAll('textarea, input:not([type=hidden])')]
+    .some((el) => /** @type {HTMLInputElement} */ (el).value !== /** @type {HTMLInputElement} */ (el).defaultValue);
+}
+const updateApi = {
+  versionLabel: async () => (updates ? updates.versionLabel() : ''),
+  /** -> true when a new version installed (it takes over; the page reloads once that loses nothing) */
+  async checkNow() {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (!reg) return false;
+    await reg.update();
+    const w = reg.installing || reg.waiting;
+    if (!w) return false;
+    return new Promise((resolve) => {
+      const end = (/** @type {boolean} */ ok) => { clearTimeout(timer); w.removeEventListener('statechange', done); resolve(ok); };
+      const done = () => { if (w.state === 'activated' || w.state === 'redundant') end(w.state === 'activated'); };
+      const timer = setTimeout(() => end(false), 15000);
+      w.addEventListener('statechange', done);
+      done();
     });
-    form.addEventListener('submit', (e) => {
-      keep();
-      if (e.submitter && e.submitter.value === 'save') {
-        try { s.setItem(PENDING, key); } catch { /* full: skip */ }
-      }
-    });
-  }
-
-  // One submit at a time: a second tap on Save would otherwise arrive as a false "saved by someone else".
-  form.addEventListener('submit', (e) => {
-    if (form.dataset.sent) { e.preventDefault(); return; }
-    form.dataset.sent = '1';
-  });
-  addEventListener('pageshow', () => { delete form.dataset.sent; }); // back to this page from the next one
-
-  // Toolbar: works on the text box's own selection, so the phone keyboard, autocorrect and dictation stay as they are.
-  const bar = form.querySelector('.guide-toolbar');
-  if (bar && box) {
-    bar.hidden = false;
-    // Keep the focus (and the phone keyboard) in the box when a button is pressed.
-    bar.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
-    bar.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
-    bar.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-cmd]');
-      if (btn) apply(box, btn.dataset.cmd);
-    });
-  }
+  },
+  retryUpdate: () => updates?.retryUpdate(),
+};
+async function startUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    updates = await import(`${CORE_UI}update/register.js`);
+    await updates.register({ app: 'guides', sw: '/sw.js', canReload });
+  } catch { /* offline or blocked: the page works without it */ }
 }
 
-function lineStart(v, i) { return v.lastIndexOf('\n', i - 1) + 1; }
+// A screen drawn with 409 (a conflict on Save, "The page changed" on Restore) means the page was saved by someone else
+// meanwhile: the screens kept under it are drawn again when Back reaches them, so Back never shows the older text.
+// (app-wiki 0.1.0 marks them only after its own save; to move into app-wiki's screens at its next release.)
+const wiki = wikiScreens({
+  prefix: 'guides',
+  onDraw: (_screen, info) => {
+    if (info?.status === 409) router.invalidate();
+    bar();
+  },
+});
+const router = createRouter({
+  host, routes: [settingsRoute, ...wiki.routes], mode: 'path', base: '/', adopt: true, fallback: '/',
+  onShow: () => bar(),
+});
 
-function replace(box, start, end, text, selStart, selEnd) {
-  box.focus();
-  box.setRangeText(text, start, end, 'end');
-  if (selStart !== undefined) box.setSelectionRange(selStart, selEnd ?? selStart);
-  box.dispatchEvent(new Event('input', { bubbles: true }));
-}
+// Back in the bar is a history step (the router keeps each screen's scroll), not a link to a new screen.
+backLink?.setAttribute('data-route', 'off');
+backLink?.addEventListener('click', (e) => {
+  if (!backLink.dataset.back || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  router.back();
+});
 
-function apply(box, cmd) {
-  const v = box.value;
-  const a = box.selectionStart;
-  const b = box.selectionEnd;
-  const sel = v.slice(a, b);
-  if (cmd === 'bold') {
-    const inner = sel || 'bold text';
-    replace(box, a, b, `**${inner}**`, a + 2, a + 2 + inner.length);
-  } else if (cmd === 'link') {
-    const label = sel || 'link text';
-    const text = `[${label}](https://)`;
-    const urlAt = a + label.length + 3;
-    replace(box, a, b, text, urlAt, urlAt + 8);
-  } else if (cmd === 'heading' || cmd === 'list') {
-    const from = lineStart(v, a);
-    const lines = v.slice(from, b).split('\n');
-    const mark = cmd === 'heading' ? '## ' : '- ';
-    const out = lines.map((l) => {
-      if (cmd === 'heading') return /^#{1,6} /.test(l) ? l.replace(/^#{1,6} /, '') : `${mark}${l}`;
-      return l.startsWith(mark) ? l.slice(mark.length) : `${mark}${l}`;
-    }).join('\n');
-    replace(box, from, b, out, from + out.length);
-  } else if (cmd === 'table') {
-    // Inserted after the selection (never over it), on its own lines.
-    const before = b > 0 && v[b - 1] !== '\n' ? '\n\n' : (b > 1 && v[b - 2] !== '\n' ? '\n' : '');
-    const t = `${before}| Column 1 | Column 2 |\n|---|---|\n| | |\n`;
-    const cell = b + t.lastIndexOf('| |') + 2;
-    replace(box, b, b, t, cell);
-  }
+router.start();
+wiki.start(router);
+bar();
+// A cold load or reload of /settings: the server drew the frame, the router adopted it; fill it.
+{
+  const cur = router.current();
+  if (cur && cur.route === settingsRoute) void mountSettings(cur.screen);
 }
+// The owed reload waits while something would be lost; leaving a field or sending a form may end that.
+document.addEventListener('focusout', () => setTimeout(() => updateApi.retryUpdate(), 0));
+void startUpdates();

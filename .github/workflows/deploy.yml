@@ -42,6 +42,14 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         with:
           node-version: 22
+      # app-wiki, the wiki's server code, from its private repo with the read-only deploy key (as in checks.yml).
+      - uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        if: steps.gate.outputs.go == 'true'
+        with:
+          ssh-private-key: ${{ secrets.APP_WIKI_DEPLOY_KEY }}
+      - name: Install (app-wiki from package-lock.json)
+        if: steps.gate.outputs.go == 'true'
+        run: node tools/install.mjs --omit=dev
       # The unit tests run again here, so a merge whose checks failed never reaches the live guides.
       # Urgent rollback without GitHub: the by-hand deploy in the README.
       - name: Unit tests

@@ -2,8 +2,14 @@
 
 export const SESSION_COOKIE = '__Secure-ntf_sid';
 export const KIT = 'https://design.anantf.com/v1/app.css';
+// The owner's core, pinned (never a moving address): app-ui's router and app-wiki's screens and styles. public/app.js
+// imports the same two addresses; test/shell.test.mjs keeps them, and CORE_WIKI and the app-wiki in package.json, in step.
+export const CORE = 'https://core.anawj.com';
+export const CORE_UI = `${CORE}/ui/1.0.0-rc.149/`;
+export const CORE_WIKI = `${CORE}/wiki/0.1.0/`;
 
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' https://design.anantf.com; " +
+// The core host is the one script and style source besides this site (the router and the wiki's screens).
+export const CSP = `default-src 'none'; script-src 'self' ${CORE}; style-src 'self' https://design.anantf.com ${CORE}; ` +
   "font-src https://design.anantf.com; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
   "form-action 'self' https://id.anantf.com; frame-ancestors 'none'; base-uri 'none'";
 

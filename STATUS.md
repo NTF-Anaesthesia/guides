@@ -12,6 +12,10 @@
 2. Import of the guide text into the live database (never into this repo).
 
 ## Recently done
+- 7 Dec 2026: guides on the owner's core (PR #10): the wiki's server code from app-wiki 0.1.0 (installed with a
+  read-only deploy key), an app shell on app-ui's router (Back, Forward, scroll and the iPhone edge swipe; screens
+  drawn in place as page parts), Settings with core's About group and the update prompt (sw.js stamped at deploy);
+  browser tests in `e2e/` on a maintainer's machine; `tools/d1-copy-check.mjs` run against a copy of the live D1.
 - 7 Dec 2026: fifth review: deploys only from main and only after the unit tests pass; a `BOT_WRITES` switch for
   test-member saves (on for now); section saves treat twins spelled differently as twins; a failed Restore says
   nothing was restored; a locked guide's link gets a preview card with a neutral "Members only" line; a word about

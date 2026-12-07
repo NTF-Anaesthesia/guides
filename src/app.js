@@ -2,29 +2,26 @@
 // Every route that can show page text checks the page's read level first (levels.js), and answers for locked pages
 // or signed-in viewers are `private, no-store`.
 
+import { createWiki, parseSection, renderInline, renderMarkdown, MAX_BODY_BYTES } from 'app-wiki';
 import { canEdit, canRead, canSeeHistory, isLocked, isMember, readableLevels } from './levels.js';
-import {
-  getCurrentText, getPageMeta, getRevision, listCards, listRevisions, previousRevision, recentChanges, saveRevision,
-} from './store.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
-import { renderInline, renderMarkdown, sectionAnchor } from './render.js';
-import { findSection, getSection, headingIsUnique, listSections, replaceSection } from './sections.js';
-import { foldDiff, lineDiff } from './diff.js';
+import { partHeaders } from 'app-wiki';
 import {
-  changesView, conflictView, editView, fmtDateTime, historyView, homeView, lockedView, messageView, pageView,
-  restoreView, revisionView, signInUrl,
+  changesView, conflictView, editView, historyView, homeView, lockedView, messageView, pageView,
+  restoreView, revisionView, settingsView, signInUrl,
 } from './views.js';
 
-const SPACE = 'guides';
+export { MAX_BODY_BYTES };
+// The wiki itself (pages, revisions, section merges, history, diffs, restore, Recent changes, Markdown) is app-wiki's;
+// guides supplies who may do what (levels.js) and draws the answers.
+const wiki = createWiki({ space: 'guides', canRead, canEdit, canSeeHistory, canSeeChanges: isMember, readableLevels });
+
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const RESERVED = new Set(['changes']);
-export const MAX_BODY_BYTES = 92160; // 90 KB, as the revisions table's CHECK
+const RESERVED = new Set(['changes', 'settings']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
-const MAX_NOTE = 200;
-const HISTORY_PAGE = 100; // versions per history page
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
 // Routes that may still be answered, as to a signed-out reader, when the sign-in check fails: open pages only.
-const READ_WITHOUT_ID = new Set(['home', 'page']);
+const READ_WITHOUT_ID = new Set(['home', 'page', 'settings']);
 
 const slugOf = (s) => (SLUG.test(s) && !RESERVED.has(s) ? s : null);
 const pagePath = (re) => (p) => {
@@ -38,6 +35,7 @@ const pagePath = (re) => (p) => {
 export const ROUTES = [
   { name: 'home', method: 'GET', match: (p) => (p === '/' ? {} : null), handler: home },
   { name: 'changes', method: 'GET', match: (p) => (p === '/changes' ? {} : null), handler: changes },
+  { name: 'settings', method: 'GET', match: (p) => (p === '/settings' ? {} : null), handler: settings },
   { name: 'page', method: 'GET', match: pagePath(/^\/([^/]+)$/), handler: page },
   { name: 'edit', method: 'GET', match: pagePath(/^\/([^/]+)\/edit$/), handler: edit },
   { name: 'save', method: 'POST', match: pagePath(/^\/([^/]+)\/edit$/), handler: save },
@@ -79,10 +77,21 @@ export async function handle(request, env) {
   return new Response(null, { status: res.status, headers: res.headers });
 }
 
+// Page parts: the shell in the browser (public/app.js, app-ui's router with app-wiki's screens) asks for the next
+// screen at /_part<address>, never at the address itself, so a cold load (a shared link, a reload) always gets a whole
+// page. A part is answered by the same route, levels and headers as the page, with only the screen's HTML (README
+// "Screens" in app-wiki): its title in Wiki-Title; after a save or restore an empty answer whose Wiki-Go says where
+// to land (in place of the 303); and 401 with no body where a signed-out reader would be asked to sign in, so the
+// shell loads the address itself, whose page (padlock, sign-in button) the server draws whole.
+export const PART = '/_part';
+
 async function answer(request, env) {
   const url = new URL(request.url);
   const method = request.method === 'HEAD' ? 'GET' : request.method;
+  const part = url.pathname === PART || url.pathname.startsWith(`${PART}/`);
+  if (part) url.pathname = url.pathname.slice(PART.length) || '/';
   const ctx = {
+    part,
     url: url.href,
     origin: url.origin,
     query: url.searchParams,
@@ -101,9 +110,9 @@ async function answer(request, env) {
     pathKnown = true;
     if (r.method === method) { found = r; params = p; ctx.route = r.name; break; }
   }
-  if (!pathKnown) return html(messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
+  if (!pathKnown) return reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
   if (!found) {
-    const res = html(messageView(ctx, 'Not allowed', 'That request is not allowed here.'), { status: 405 });
+    const res = reply(ctx, messageView(ctx, 'Not allowed', 'That request is not allowed here.'), { status: 405 });
     res.headers.set('Allow', allowed(url.pathname));
     return res;
   }
@@ -118,15 +127,33 @@ async function answer(request, env) {
     return await found.handler(ctx, env, params);
   } catch (e) {
     console.error('guides: error', e && e.message);
-    return html(messageView(ctx, 'Error', `Something went wrong. Please try again.${keptNote(ctx)}`, editLink(ctx)), { status: 500, cookies: [ctx.setCookie] });
+    return reply(ctx, messageView(ctx, 'Error', `Something went wrong. Please try again.${keptNote(ctx)}`, editLink(ctx)), { status: 500 });
   }
 }
 
-const reply = (ctx, body, opts = {}) => html(body, { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) });
+function reply(ctx, body, opts = {}) {
+  const o = { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) };
+  if (!ctx.part) return html(body, o);
+  // A part where a signed-out reader is asked to sign in (a locked page, editing, history, Recent changes): nothing
+  // drawn, 401; the shell loads the address whole and the server draws that page.
+  if (!ctx.who && !ctx.idDown && !ctx.idFailed && o.status === 403) return html('', { ...o, status: 401, private: true });
+  const res = html(body, o);
+  for (const [k, v] of Object.entries(partHeaders({ title: ctx.view?.title || '' }))) res.headers.set(k, v);
+  return res;
+}
+
+// After a save or a restore: a 303 to the page, or for a part an empty answer whose Wiki-Go is that address.
+function landAt(ctx, location) {
+  if (!ctx.part) return redirect(location, 303);
+  const res = html('', { cookies: [ctx.setCookie], private: true });
+  const u = new URL(location);
+  res.headers.set('Wiki-Go', u.pathname + u.search + u.hash);
+  return res;
+}
 
 function idDownView(ctx) {
   ctx.idFailed = true; // no Sign in link in the bar: he may well be signed in
-  return html(messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
+  return reply(ctx, messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
 }
 
 // After a refused or failed Save: say that nothing changed and where his text is. After a Restore: only that nothing
@@ -170,31 +197,31 @@ function noticeOf(ctx) {
 // Where a page is shown: the home intro is the page `home`, shown at /.
 const pageUrl = (ctx, meta, query = '') => `${ctx.origin}/${meta.slug === 'home' ? '' : meta.slug}${query}`;
 
+
+const W = (ctx, env) => ({ db: env.DB, who: ctx.who, botWrites: env.BOT_WRITES });
+
 async function home(ctx, env) {
-  const [intro, cards] = await Promise.all([
-    getPageMeta(env.DB, SPACE, 'home').then((p) => (p && canRead(ctx.who, p) ? getCurrentText(env.DB, p) : null)),
-    listCards(env.DB, SPACE),
-  ]);
+  const { intro, cards } = await wiki.home(W(ctx, env));
   const body = homeView(ctx, {
-    intro, cards, renderInline, renderMarkdown, canRead: (p) => canRead(ctx.who, p), ...noticeOf(ctx),
+    intro, cards, renderInline, renderMarkdown, canRead: (p) => p.readable, ...noticeOf(ctx),
   });
   return reply(ctx, body, { private: !!ctx.who });
 }
 
-// The page row if this viewer may read it, else the answer to send instead (404, or the padlock page).
-async function readablePage(ctx, env, slug) {
-  const meta = await getPageMeta(env.DB, SPACE, slug);
-  if (!meta) return { res: reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 }) };
-  if (!canRead(ctx.who, meta)) {
-    // Signed in, but the check failed: we cannot tell whether this reader may see it, so ask to try again.
-    if (ctx.idDown) return { res: idDownView(ctx) };
+// Draws the answer for notFound / locked / refused results.
+function refusal(ctx, r) {
+  if (r.kind === 'notFound' && r.what === 'page') return reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
+  if (r.kind === 'locked') {
+    if (ctx.idDown) return idDownView(ctx);
     const status = !ctx.who && ctx.route === 'page' && previewBot(ctx) ? 200 : 403;
-    return { res: reply(ctx, lockedView(ctx, { page: meta, kept: keptNote(ctx).trim() }), { status, private: true }) };
+    return reply(ctx, lockedView(ctx, { page: r.page, kept: keptNote(ctx).trim() }), { status, private: true });
   }
-  return { meta };
+  if (r.kind === 'refused' && r.need === 'edit') return notAllowed(ctx, r.page, editRefusal(ctx, r.page));
+  if (r.kind === 'refused' && r.need === 'history') return notAllowed(ctx, r.page, historyRefusal(ctx));
+  if (r.kind === 'notFound' && r.what === 'revision') return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.', { href: `/${r.page.slug}/history`, label: 'History' }), { status: 404 });
+  return null;
 }
 
-// A refusal. Signed out: the way forward is to sign in (back to this same address); else back to the page.
 function notAllowed(ctx, meta, text) {
   const link = ctx.who
     ? { href: `/${meta.slug}`, label: meta.title }
@@ -203,37 +230,22 @@ function notAllowed(ctx, meta, text) {
 }
 
 async function page(ctx, env, { slug }) {
-  if (slug === 'home') return redirect(`${ctx.origin}/`, 301);
-  const { meta, res } = await readablePage(ctx, env, slug);
-  if (res) return res;
-  const rev = await getCurrentText(env.DB, meta);
-  const body = pageView(ctx, {
-    page: meta, rev, renderMarkdown,
-    editable: canEdit(ctx.who, meta), history: canSeeHistory(ctx.who, meta), ...noticeOf(ctx),
-  });
-  return reply(ctx, body, { private: isLocked(meta) || !!ctx.who });
-}
-
-function parseSection(v) {
-  if (v === null || v === undefined || v === '') return null;
-  return /^(0|[1-9][0-9]{0,4})$/.test(String(v)) ? Number(v) : NaN;
+  if (slug === 'home') return ctx.part ? home(ctx, env) : redirect(`${ctx.origin}/`, 301);
+  const r = await wiki.page(W(ctx, env), slug);
+  if (r.kind !== 'ok') return refusal(ctx, r);
+  const body = pageView(ctx, { page: r.page, rev: r.rev, renderMarkdown, editable: r.editable, history: r.history, ...noticeOf(ctx) });
+  return reply(ctx, body, { private: isLocked(r.page) || !!ctx.who });
 }
 
 async function edit(ctx, env, { slug }) {
-  const { meta, res } = await readablePage(ctx, env, slug);
-  if (res) return res;
-  if (!canEdit(ctx.who, meta)) return notAllowed(ctx, meta, editRefusal(ctx, meta));
-  const rev = await getCurrentText(env.DB, meta);
-  const current = rev ? rev.body : '';
-  const section = parseSection(ctx.query.get('section'));
-  if (Number.isNaN(section)) return reply(ctx, messageView(ctx, 'Not found', 'There is no such section.'), { status: 404 });
-  let text = current;
-  if (section !== null) {
-    const s = getSection(current, section);
-    if (!s) return reply(ctx, messageView(ctx, 'Not found', 'That section is no longer on the page.', { href: `/${meta.slug}`, label: meta.title }), { status: 404 });
-    text = s.text;
+  const r = await wiki.editor(W(ctx, env), slug, ctx.query.get('section'));
+  if (r.kind === 'notFound' && r.what === 'section') {
+    return r.gone
+      ? reply(ctx, messageView(ctx, 'Not found', 'That section is no longer on the page.', { href: `/${r.page.slug}`, label: r.page.title }), { status: 404 })
+      : reply(ctx, messageView(ctx, 'Not found', 'There is no such section.'), { status: 404 });
   }
-  return reply(ctx, editView(ctx, { page: meta, text, section, baseRev: rev ? rev.id : null, note: '', anchor: sectionAnchor(current, section) }));
+  if (r.kind !== 'ok') return refusal(ctx, r);
+  return reply(ctx, editView(ctx, { page: r.page, text: r.text, section: r.section, baseRev: r.baseRev, note: '', anchor: r.anchor }));
 }
 
 function historyRefusal(ctx) {
@@ -247,7 +259,6 @@ function editRefusal(ctx, meta) {
     : 'Open pages are edited by consultants and admins.';
 }
 
-// Changing requests must come from a page on this site (the browser says so in Sec-Fetch-Site, or in Origin).
 function sameOrigin(ctx) {
   const site = ctx.request.headers.get('Sec-Fetch-Site');
   if (site) return site === 'same-origin';
@@ -268,19 +279,12 @@ async function readForm(ctx) {
   }
 }
 
-const bytes = (s) => new TextEncoder().encode(s).length;
-const oneLine = (s) => String(s || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, MAX_NOTE);
-const intOrNull = (v) => (/^[1-9][0-9]{0,9}$/.test(String(v || '')) ? Number(v) : null);
-// A heading id sent back by the edit form (for Cancel): only the characters headingId() makes.
-const anchorOf = (v) => (/^[a-z0-9][a-z0-9-]{0,69}$/.test(String(v || '')) ? String(v) : '');
-// '#id' for a page address, or nothing.
 const hashOf = (id) => (id ? `#${id}` : '');
 
-// Checks shared by every changing request on a page: read level, edit level, same origin, a readable form.
 async function changeGuard(ctx, env, slug) {
-  const { meta, res } = await readablePage(ctx, env, slug);
-  if (res) return { res };
-  if (!canEdit(ctx.who, meta)) return { res: notAllowed(ctx, meta, editRefusal(ctx, meta)) };
+  const o = await wiki.open(W(ctx, env), slug, 'edit');
+  if (o.kind !== 'ok') return { res: refusal(ctx, o) };
+  const meta = o.page;
   if (!sameOrigin(ctx)) return { res: notAllowed(ctx, meta, 'That request did not come from this site.') };
   const { form, tooBig, bad } = await readForm(ctx);
   if (tooBig) return { res: reply(ctx, messageView(ctx, 'Too long', `That is more than a page can hold (90 KB).${keptNote(ctx)}`, editLink(ctx)), { status: 413 }) };
@@ -289,172 +293,81 @@ async function changeGuard(ctx, env, slug) {
 }
 
 const tooLong = (n) => `The page would be ${Math.ceil(n / 1024)} KB; a page holds at most 90 KB. Split it or shorten it.`;
-
-// The headings after a replaced section, as (depth, title): a section save must leave them as they were.
-const headsFrom = (body, from) => listSections(body).filter((x) => x.start >= from).map((x) => `${x.depth} ${x.title}`).join('\n');
+const ERR = {
+  empty: 'The box is empty, so nothing was saved. To bring back an older version, use History.',
+  swallow: 'Saving this would swallow the headings after this section, ' +
+    'usually because a ``` code block is not closed. Close it (or remove the ```), then save again.',
+};
 
 async function save(ctx, env, { slug }) {
   const { meta, form, res } = await changeGuard(ctx, env, slug);
   if (res) return res;
-  const text = String(form.get('body') ?? '').replace(/\r\n?/g, '\n');
-  const note = oneLine(form.get('note'));
-  const section = parseSection(form.get('section'));
-  const baseRev = intOrNull(form.get('base_rev'));
-  const anchor = anchorOf(form.get('anchor'));
-  if (Number.isNaN(section)) return reply(ctx, messageView(ctx, 'Not found', 'There is no such section.'), { status: 400 });
-  const form0 = { page: meta, text, section, baseRev, note, anchor };
-  if (!form.has('body')) return reply(ctx, messageView(ctx, 'Not allowed', 'That request was not a form from this site.'), { status: 400 });
-  // The cap first, so nothing larger is ever drawn or cut into sections.
-  if (bytes(text) > MAX_BODY_BYTES) return reply(ctx, editView(ctx, { ...form0, error: tooLong(bytes(text)) }), { status: 413 });
-
-  if (form.get('action') === 'preview') {
-    return reply(ctx, editView(ctx, { ...form0, preview: renderMarkdown(text) }));
+  const r = await wiki.save(W(ctx, env), meta, {
+    body: form.has('body') ? form.get('body') : undefined, note: form.get('note'), section: form.get('section'),
+    baseRev: form.get('base_rev'), anchor: form.get('anchor'), action: form.get('action'),
+  });
+  switch (r.kind) {
+    case 'invalid':
+      if (r.reason === 'section') return reply(ctx, messageView(ctx, 'Not found', 'There is no such section.'), { status: 400 });
+      if (r.reason === 'noBody') return reply(ctx, messageView(ctx, 'Not allowed', 'That request was not a form from this site.'), { status: 400 });
+      if (r.reason === 'tooLong') return reply(ctx, editView(ctx, { ...r.form, error: tooLong(r.bytes) }), { status: 413 });
+      return reply(ctx, editView(ctx, { ...r.form, error: ERR[r.reason] }), { status: 400 });
+    case 'preview': return reply(ctx, editView(ctx, { ...r.form, preview: r.html }));
+    case 'botBlocked': return notAllowed(ctx, meta, 'Test members cannot save on this site just now (test saves are switched off).');
+    case 'unchanged': return landAt(ctx, pageUrl(ctx, meta, `?unchanged=1${hashOf(r.land)}`));
+    case 'saved': return landAt(ctx, pageUrl(ctx, meta, `?saved=${r.id}${hashOf(r.land)}`));
+    case 'conflict': return reply(ctx, conflictView(ctx, r), { status: 409 });
+    default: return refusal(ctx, r);
   }
-  if (botBlocked(ctx, env)) return notAllowed(ctx, meta, 'Test members cannot save on this site just now (test saves are switched off).');
-  if (section === null && text.trim() === '') {
-    return reply(ctx, editView(ctx, { ...form0, error: 'The box is empty, so nothing was saved. To bring back an older version, use History.' }), { status: 400 });
-  }
-  const rev = await getCurrentText(env.DB, meta);
-  const currentId = rev ? rev.id : null;
-  const current = rev ? rev.body : '';
-  // `target` is the section in the current text and `onto` the revision the save builds on. If someone saved the page
-  // since he opened it but left his section exactly as it was, his section goes onto their version (no false conflict).
-  let target = section;
-  let onto = baseRev;
-  if (currentId !== baseRev) {
-    const m = await untouchedSection(env, meta, baseRev, section, current);
-    if (m === null) return conflict(ctx, env, meta, { text, section, baseRev, note, rev });
-    target = m;
-    onto = currentId;
-  }
-  const next = target === null ? text : replaceSection(current, target, text);
-  if (next === null) return conflict(ctx, env, meta, { text, section, baseRev, note, rev });
-  if (target !== null) {
-    // The rest of the page is kept byte for byte; check its headings still read as headings (an unclosed ``` block or
-    // similar in the new text would turn them into part of this section).
-    const s = getSection(current, target);
-    const tail = current.length - s.end;
-    if (headsFrom(current, s.end) !== headsFrom(next, next.length - tail)) {
-      return reply(ctx, editView(ctx, { ...form0, error: 'Saving this would swallow the headings after this section, ' +
-        'usually because a ``` code block is not closed. Close it (or remove the ```), then save again.' }), { status: 400 });
-    }
-  }
-  if (bytes(next) > MAX_BODY_BYTES) return reply(ctx, editView(ctx, { ...form0, error: tooLong(bytes(next)) }), { status: 413 });
-  // Back at the section he edited (its heading as it now reads), or the top for a whole-page save.
-  const at = hashOf(target ? sectionAnchor(next, target) : '');
-  if (next === current) return redirect(pageUrl(ctx, meta, `?unchanged=1${at}`), 303);
-  const saved = await saveRevision(env.DB, meta, { body: next, who: ctx.who, note, baseRev: onto });
-  if (saved.conflict) return conflict(ctx, env, meta, { text, section, baseRev, note, rev: await getCurrentText(env.DB, await getPageMeta(env.DB, SPACE, slug)) });
-  return redirect(pageUrl(ctx, meta, `?saved=${saved.id}${at}`), 303);
-}
-
-// Section `section` of the revision he opened, found in the current text and unchanged there: its number now, or null
-// (a whole-page edit, the base is gone, the heading repeats in the base, moved or went, or someone changed this
-// section too). Nothing he was not shown is ever written: the merge only goes ahead when his section reads exactly as
-// it did when he opened it.
-async function untouchedSection(env, meta, baseRev, section, current) {
-  if (section === null || !baseRev) return null;
-  const base = await getRevision(env.DB, meta, baseRev);
-  if (!base) return null;
-  // A heading that repeats in the version he opened is found by number only while the page's headings are as they
-  // were (the other person may have deleted one twin): otherwise ask rather than guess.
-  const m = findSection(base.body, section, current);
-  if (m === null) return null;
-  const was = getSection(base.body, section);
-  const now = getSection(current, m);
-  return was && now && was.text === now.text ? m : null;
-}
-
-// Someone saved the page after this editor opened it. Nothing is overwritten: the editor's text is kept and shown
-// with the newer one, and the form now builds on the newer revision.
-async function conflict(ctx, env, meta, { text, section, baseRev, note, rev }) {
-  const newer = rev ? rev.body : '';
-  const base = baseRev ? await getRevision(env.DB, meta, baseRev) : null;
-  let view;
-  if (section === null) {
-    view = { text, section: null, newerText: newer, yours: null };
-  } else {
-    const m = base ? findSection(base.body, section, newer) : null;
-    view = m === null
-      // the section moved or went (or its repeated heading cannot be told apart): edit the whole page
-      ? { text: newer, section: null, newerText: null, yours: text, twin: !!base && !headingIsUnique(base.body, section) }
-      : { text, section: m, newerText: getSection(newer, m).text, yours: null };
-  }
-  return reply(ctx, conflictView(ctx, {
-    page: meta, ...view, note, anchor: sectionAnchor(newer, view.section), baseRev: rev ? rev.id : null,
-    by: rev && canSeeHistory(ctx.who, meta) ? rev.author_name : '', at: rev ? rev.at : null,
-  }), { status: 409 });
 }
 
 async function history(ctx, env, { slug }) {
-  const { meta, res } = await readablePage(ctx, env, slug);
-  if (res) return res;
-  if (!canSeeHistory(ctx.who, meta)) return notAllowed(ctx, meta, historyRefusal(ctx));
-  // ?before=<id>: the next 100 older versions. One more is read to know whether there are older ones still.
-  const raw = ctx.query.get('before');
-  const before = raw === null ? null : intOrNull(raw);
-  if (raw !== null && before === null) return reply(ctx, messageView(ctx, 'Not found', 'There is no such page of the history.', { href: `/${meta.slug}/history`, label: 'History' }), { status: 404 });
-  const rows = await listRevisions(env.DB, meta, { before, limit: HISTORY_PAGE + 1 });
-  const list = rows.slice(0, HISTORY_PAGE);
-  const older = rows.length > HISTORY_PAGE ? list[list.length - 1].id : null;
-  return reply(ctx, historyView(ctx, { page: meta, list, older, newest: before === null, before }));
-}
-
-async function loadRevision(ctx, env, slug, id, { needEdit = false } = {}) {
-  const { meta, res } = await readablePage(ctx, env, slug);
-  if (res) return { res };
-  if (!canSeeHistory(ctx.who, meta)) return { res: notAllowed(ctx, meta, historyRefusal(ctx)) };
-  if (needEdit && !canEdit(ctx.who, meta)) return { res: notAllowed(ctx, meta, editRefusal(ctx, meta)) };
-  const rev = await getRevision(env.DB, meta, id);
-  if (!rev) return { res: reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.', { href: `/${meta.slug}/history`, label: 'History' }), { status: 404 }) };
-  return { meta, rev };
+  const r = await wiki.history(W(ctx, env), slug, ctx.query.get('before'));
+  if (r.kind === 'notFound' && r.what === 'historyPage') return reply(ctx, messageView(ctx, 'Not found', 'There is no such page of the history.', { href: `/${r.page.slug}/history`, label: 'History' }), { status: 404 });
+  if (r.kind !== 'ok') return refusal(ctx, r);
+  return reply(ctx, historyView(ctx, r));
 }
 
 async function revision(ctx, env, { slug, rev: id }) {
-  const { meta, rev, res } = await loadRevision(ctx, env, slug, id);
-  if (res) return res;
-  const prev = await previousRevision(env.DB, meta, rev.id);
-  const diff = foldDiff(lineDiff(prev ? prev.body : '', rev.body));
-  return reply(ctx, revisionView(ctx, {
-    page: meta, rev, prev, diff, rendered: renderMarkdown(rev.body),
-    current: rev.id === meta.current_rev, editable: canEdit(ctx.who, meta), before: intOrNull(ctx.query.get('before')),
-  }));
+  const r = await wiki.revision(W(ctx, env), slug, id, ctx.query.get('before'));
+  if (r.kind !== 'ok') return refusal(ctx, r);
+  return reply(ctx, revisionView(ctx, r));
 }
 
 async function restoreAsk(ctx, env, { slug, rev: id }) {
-  const { meta, rev, res } = await loadRevision(ctx, env, slug, id, { needEdit: true });
-  if (res) return res;
-  return reply(ctx, restoreView(ctx, { page: meta, rev, current: rev.id === meta.current_rev, baseRev: meta.current_rev }));
+  const r = await wiki.restoreInfo(W(ctx, env), slug, id);
+  if (r.kind !== 'ok') return refusal(ctx, r);
+  return reply(ctx, restoreView(ctx, r));
 }
 
 async function restore(ctx, env, { slug, rev: id }) {
   const { meta, form, res } = await changeGuard(ctx, env, slug);
   if (res) return res;
-  if (botBlocked(ctx, env)) return notAllowed(ctx, meta, 'Test members cannot restore on this site just now (test saves are switched off).');
-  const rev = await getRevision(env.DB, meta, id);
-  if (!rev) return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.'), { status: 404 });
-  if (rev.id === meta.current_rev) return redirect(pageUrl(ctx, meta, '?unchanged=1'), 303);
-  const baseRev = intOrNull(form.get('base_rev'));
-  const again = { href: `/${meta.slug}/rev/${rev.id}/restore`, label: 'Look again' };
-  if (baseRev !== meta.current_rev) {
-    return reply(ctx, messageView(ctx, 'The page changed', 'Someone saved this page after you opened the restore page. Nothing was restored.', again), { status: 409 });
+  const r = await wiki.restore(W(ctx, env), meta, id, form.get('base_rev'));
+  const again = { href: `/${meta.slug}/rev/${id}/restore`, label: 'Look again' };
+  switch (r.kind) {
+    case 'botBlocked': return notAllowed(ctx, meta, 'Test members cannot restore on this site just now (test saves are switched off).');
+    case 'notFound': return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.'), { status: 404 });
+    case 'unchanged': return landAt(ctx, pageUrl(ctx, meta, '?unchanged=1'));
+    case 'changed': return reply(ctx, messageView(ctx, 'The page changed', r.race ? 'Someone saved this page just now. Nothing was restored.' : 'Someone saved this page after you opened the restore page. Nothing was restored.', again), { status: 409 });
+    case 'restored': return landAt(ctx, pageUrl(ctx, meta, `?restored=${r.id}`));
+    default: return refusal(ctx, r);
   }
-  const note = `Restored the version of ${fmtDateTime(rev.at)} (${rev.author_name})`.slice(0, MAX_NOTE);
-  const saved = await saveRevision(env.DB, meta, { body: rev.body, who: ctx.who, note, baseRev });
-  if (saved.conflict) {
-    return reply(ctx, messageView(ctx, 'The page changed', 'Someone saved this page just now. Nothing was restored.', again), { status: 409 });
-  }
-  return redirect(pageUrl(ctx, meta, `?restored=${saved.id}`), 303);
 }
 
 async function changes(ctx, env) {
-  if (!ctx.who) {
+  const r = await wiki.changes(W(ctx, env));
+  if (r.kind === 'refused' && r.signedOut) {
     return reply(ctx, messageView(ctx, 'Recent changes', 'Sign in to see recent changes.', { href: signInUrl(ctx), label: 'Sign in with Google', primary: true }), { status: 403 });
   }
-  if (!isMember(ctx.who)) {
+  if (r.kind === 'refused') {
     return reply(ctx, messageView(ctx, 'Recent changes', 'Recent changes are for members (resident or above). Any member can add you.', { href: '/', label: 'All guides' }), { status: 403 });
   }
-  const levels = readableLevels(ctx.who);
-  const list = await recentChanges(env.DB, SPACE, levels);
-  return reply(ctx, changesView(ctx, { list }));
+  return reply(ctx, changesView(ctx, { list: r.list }));
+}
+
+// Settings: app core's settings screen (Install this app, the version, Check for updates), filled in by the shell
+// (public/app.js). The server draws only its frame, the same for everyone; it holds nothing about any page.
+async function settings(ctx) {
+  return reply(ctx, settingsView(ctx), { private: !!ctx.who });
 }

@@ -3,8 +3,6 @@
 // from the sign-in service, and the page script (back/forward cache, offline Save). Made-up text only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import { handle } from '../src/app.js';
 import { headers } from '../src/http.js';
 import { req, testEnv } from './helpers.mjs';
@@ -36,7 +34,7 @@ test('each locked card on the home page signs in back to that guide, not to the 
     assert.equal(new URL(link).searchParams.get('return'), `https://guides.anantf.com/${slug}`, slug);
   }
   // The bar's own Sign in still returns to the home page.
-  const bar = unamp(html.match(/class="app-bar-btn" href="([^"]+)">Sign in</)[1]);
+  const bar = unamp(html.match(/class="app-bar-btn" href="([^"]+)"[^>]*>Sign in</)[1]);
   assert.equal(new URL(bar).searchParams.get('return'), 'https://guides.anantf.com/');
 });
 
@@ -175,80 +173,4 @@ test('a renewed cookie that Headers refuses is skipped, not thrown', async () =>
   const res = await get(env, '/resident', 'resident');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Set-Cookie'), null);
-});
-
-// --- The page script: back/forward cache and offline Save ---------------------------------------------------------
-
-const SCRIPT = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-
-function run({ member = '', form = false, online = true } = {}) {
-  const win = {};
-  let reloads = 0;
-  const mk = (props = {}) => {
-    const h = {};
-    return {
-      dataset: {}, hidden: false, ...props, h,
-      addEventListener(t, fn) { (h[t] ||= []).push(fn); },
-      setAttribute(k, v) { this[k] = v; },
-      fire(t, e = {}) {
-        let stop = false;
-        const ev = { preventDefault() { ev.prevented = true; }, stopImmediatePropagation() { stop = true; }, ...e };
-        for (const fn of h[t] || []) { if (stop) break; fn(ev); }
-        return ev;
-      },
-    };
-  };
-  const s = new Map();
-  const storage = { get length() { return s.size; }, key: (i) => [...s.keys()][i] ?? null, getItem: (k) => s.get(k) ?? null, setItem: (k, v) => s.set(k, String(v)), removeItem: (k) => s.delete(k) };
-  let added = null;
-  const f = form ? mk({ dataset: { draft: 'resident:2' } }) : null;
-  const box = mk({ value: 'ZZTEXT', defaultValue: 'ZZTEXT' });
-  if (f) {
-    f.querySelector = (sel) => (sel === 'textarea[name="body"]' ? box : sel === '.guide-offline' ? added : null);
-    f.prepend = (x) => { added = x; };
-  }
-  const timers = [];
-  const ctx = {
-    document: {
-      body: { dataset: { member } }, addEventListener() {}, querySelectorAll: () => [],
-      querySelector: (sel) => (sel === 'form.guide-edit' ? f : null), createElement: () => mk(),
-    },
-    navigator: { onLine: online }, URL, JSON, Event: class {},
-    location: { href: 'https://guides.anantf.com/resident', pathname: '/resident', search: '', hash: '', reload: () => { reloads++; } },
-    history: { replaceState() {} },
-    addEventListener: (t, fn) => { (win[t] ||= []).push(fn); },
-    setTimeout: (fn) => timers.push(fn), sessionStorage: storage,
-  };
-  ctx.window = ctx;
-  vm.runInNewContext(SCRIPT, ctx);
-  const pageshow = (persisted) => { for (const fn of win.pageshow || []) fn({ persisted }); };
-  return { pageshow, reloads: () => reloads, form: f, added: () => added, storage, tick: () => { while (timers.length) timers.shift()(); } };
-}
-
-test('a signed-in page brought back whole by the browser (back/forward cache) is loaded afresh', () => {
-  const p = run({ member: '7' });
-  p.pageshow(false);
-  assert.equal(p.reloads(), 0);
-  p.pageshow(true);
-  assert.equal(p.reloads(), 1);
-  const editor = run({ member: '7', form: true });
-  editor.pageshow(true);
-  assert.equal(editor.reloads(), 1, 'the editor too, not only read pages');
-  const open = run({ member: '' });
-  open.pageshow(true);
-  assert.equal(open.reloads(), 0, 'an open page for a signed-out reader is left as it is');
-});
-
-test('Save while offline sends nothing, marks nothing as sent and says the text is kept', () => {
-  const p = run({ member: '7', form: true, online: false });
-  const ev = p.form.fire('submit', { submitter: { value: 'save' } });
-  assert.ok(ev.prevented);
-  assert.equal(p.storage.getItem('guides-pending'), null);
-  assert.equal(p.form.dataset.sent, undefined);
-  p.tick();
-  assert.match(p.added().textContent, /offline.*kept in this tab/);
-  const on = run({ member: '7', form: true, online: true });
-  const ev2 = on.form.fire('submit', { submitter: { value: 'save' } });
-  assert.ok(!ev2.prevented);
-  assert.equal(on.form.dataset.sent, '1');
 });

@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 import { handle } from '../src/app.js';
 import { PEOPLE, PRIVATE, req, testEnv } from './helpers.mjs';
 
@@ -228,71 +227,8 @@ test('a guide with a contents list ends with a link back to the top; a short one
   assert.ok(long.indexOf('guide-top') > long.indexOf('</article>'));
   setBody(env, '# One\n\na\n');
   assert.ok(!(await (await get(env, '/resident', 'resident')).text()).includes('guide-top'));
-  const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
+  // guides' own styles, then the wiki's (app-wiki's screens/wiki.css, linked after them on every page).
+  const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8') +
+    readFileSync(new URL('../node_modules/app-wiki/screens/wiki.css', import.meta.url), 'utf8');
   assert.match(css.slice(css.indexOf('@media print')), /\.guide-top/);
-});
-
-// --- Offline Save: a second tap goes out ----------------------------------------------------------------------------
-
-const SCRIPT = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-
-function run({ online = false } = {}) {
-  const win = {};
-  const mk = (props = {}) => {
-    const h = {};
-    return {
-      dataset: {}, hidden: false, ...props, h,
-      addEventListener(t, fn) { (h[t] ||= []).push(fn); },
-      setAttribute(k, v) { this[k] = v; },
-      fire(t, e = {}) {
-        let stop = false;
-        const ev = { preventDefault() { ev.prevented = true; }, stopImmediatePropagation() { stop = true; }, ...e };
-        for (const fn of h[t] || []) { if (stop) break; fn(ev); }
-        return ev;
-      },
-    };
-  };
-  const s = new Map();
-  const storage = { get length() { return s.size; }, key: (i) => [...s.keys()][i] ?? null, getItem: (k) => s.get(k) ?? null, setItem: (k, v) => s.set(k, String(v)), removeItem: (k) => s.delete(k) };
-  let added = null;
-  const f = mk({ dataset: { draft: 'resident:2' } });
-  const box = mk({ value: 'ZZTEXT', defaultValue: 'ZZTEXT' });
-  f.querySelector = (sel) => (sel === 'textarea[name="body"]' ? box : sel === '.guide-offline' ? added : null);
-  f.prepend = (x) => { added = x; };
-  const timers = [];
-  const nav = { onLine: online };
-  const ctx = {
-    document: {
-      body: { dataset: { member: '7' } }, addEventListener() {}, querySelectorAll: () => [],
-      querySelector: (sel) => (sel === 'form.guide-edit' ? f : null), createElement: () => mk(),
-    },
-    navigator: nav, URL, JSON, Event: class {},
-    location: { href: 'https://guides.anantf.com/resident/edit', pathname: '/resident/edit', search: '', hash: '', reload() {} },
-    history: { replaceState() {} },
-    addEventListener: (t, fn) => { (win[t] ||= []).push(fn); },
-    setTimeout: (fn) => timers.push(fn), sessionStorage: storage,
-  };
-  ctx.window = ctx;
-  vm.runInNewContext(SCRIPT, ctx);
-  const fireWin = (t) => { for (const fn of win[t] || []) fn({}); };
-  return { form: f, added: () => added, tick: () => { while (timers.length) timers.shift()(); }, fireWin };
-}
-
-test('offline Save: the first tap is held with "Tap Save again to try anyway"; the second tap goes out', () => {
-  const p = run({ online: false });
-  const one = p.form.fire('submit', { submitter: { value: 'save' } });
-  assert.ok(one.prevented);
-  p.tick();
-  assert.match(p.added().textContent, /Tap Save again to try anyway/);
-  const two = p.form.fire('submit', { submitter: { value: 'save' } });
-  assert.ok(!two.prevented, 'the second tap is sent');
-  assert.equal(p.form.dataset.sent, '1');
-});
-
-test('offline Save: coming back online clears the warning mark, so a later offline tap warns again', () => {
-  const p = run({ online: false });
-  p.form.fire('submit', { submitter: { value: 'save' } });
-  assert.equal(p.form.dataset.offlineWarned, '1');
-  p.fireWin('online');
-  assert.equal(p.form.dataset.offlineWarned, undefined);
 });

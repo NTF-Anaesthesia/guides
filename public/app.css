@@ -1,4 +1,6 @@
-/* guides: content styles on top of the NTF kit (https://design.anantf.com/v1/app.css). Light only. */
+/* guides: its own styles (home cards, padlock page, footers, the shell) on top of the NTF kit
+   (https://design.anantf.com/v1/app.css), app-ui's screens.css and app-wiki's wiki.css (the wiki's screens, moved
+   there 7 Dec 2026). Light only. */
 .guide-cards { list-style: none; margin: var(--app-s4) 0 0; padding: 0; }
 /* The whole card is the tap target for its page (the title link stretched over it); summary links sit above it. */
 .guide-card { position: relative; }
@@ -13,79 +15,39 @@
 .guide-card-sub a { color: var(--app-wine); position: relative; z-index: 1; }
 .guide-card-note { margin: var(--app-s3) 0 0; font-size: var(--app-t-subhead, 15px); color: var(--app-ink-soft); }
 .guide-intro { margin-top: var(--app-s2); }
-.guide-text { max-width: 68ch; overflow-wrap: break-word; } /* a long address or word wraps instead of pushing the page sideways */
-.guide-text h1, .guide-text h2, .guide-text h3 { font-family: var(--app-serif); font-weight: 400; line-height: 1.25; margin: 1.4em 0 0.4em; }
-.guide-text h1 { font-size: var(--app-t-title1, 28px); }
-.guide-text h2 { font-size: var(--app-t-title2, 22px); }
-.guide-text h3 { font-size: 1.1rem; }
-.guide-text a { color: var(--app-wine); overflow-wrap: anywhere; }
-.guide-text ul, .guide-text ol { padding-left: 1.3em; }
-.guide-text li { margin: 0.25em 0; }
-.guide-text table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; margin: var(--app-s3) 0; font-size: var(--app-t-subhead, 15px); }
-.guide-text th, .guide-text td { border: 1px solid var(--app-line); padding: 6px 10px; vertical-align: top; text-align: left; }
-.guide-text th { background: var(--app-inset); font-weight: 600; }
-.guide-text .ta-center { text-align: center; }
-.guide-text .ta-right { text-align: right; }
-.guide-text code { font-family: var(--app-mono, monospace); background: var(--app-inset); padding: 0 4px; border-radius: 4px; }
-.guide-text pre { background: var(--app-inset); padding: var(--app-s3); border-radius: 12px; overflow-x: auto; }
-.guide-text blockquote { margin: var(--app-s3) 0; padding: var(--app-s2) var(--app-s4); background: var(--app-inset); border-radius: 12px; }
-.guide-meta { color: var(--app-muted); font-size: var(--app-t-footnote, 13px); margin-top: var(--app-s6); }
 .guide-locked { padding-top: var(--app-s6); }
 .guide-locked .app-empty-icon svg { width: 32px; height: 32px; }
-
-/* Editing (S5) */
-.guide-text h1, .guide-text h2, .guide-text h3, .guide-text h4, .guide-text h5, .guide-text h6 { position: relative; }
-.guide-pencil { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
-  margin: -10px 0 -10px 2px; vertical-align: middle; color: var(--app-muted); border-radius: 50%; text-decoration: none; }
-.guide-pencil:active, .guide-pencil:hover { background: var(--app-inset); color: var(--app-wine); }
-.guide-actions { margin-top: var(--app-s4); flex-wrap: wrap; }
 .guide-foot { margin-top: var(--app-s6); font-size: var(--app-t-subhead, 15px); }
 .guide-shared { color: var(--app-muted); }
 .guide-foot a { color: var(--app-wine); display: inline-block; padding: 12px 0; }
-.guide-sub { margin: 0 0 var(--app-s4); color: var(--app-muted); font-size: var(--app-t-subhead, 15px); }
-.guide-notice { margin: var(--app-s2) 0 var(--app-s3); padding: var(--app-s2) var(--app-s3); border-radius: 12px;
-  background: var(--app-inset); font-size: var(--app-t-subhead, 15px); }
-.guide-error { margin: var(--app-s2) 0 var(--app-s4); padding: var(--app-s3); border-radius: 12px; background: var(--app-surface);
-  box-shadow: inset 0 0 0 2px var(--app-bad); font-size: var(--app-t-subhead, 15px); }
-.guide-toolbar { display: flex; gap: var(--app-s1); margin: 0 0 var(--app-s2); position: sticky; top: 0; z-index: 2;
-  padding: 4px 0; background: var(--app-ground, #f1ede4); }
-.guide-toolbar[hidden] { display: none; }
-.guide-tool { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0;
-  border-radius: 10px; background: var(--app-surface); color: var(--app-ink); cursor: pointer; }
-.guide-tool:active { background: var(--app-inset); }
-textarea.guide-box { min-height: 50vh; font-family: var(--app-mono, ui-monospace, monospace); font-size: max(16px, 1rem); line-height: 1.5; }
-.guide-other textarea.guide-box { min-height: 30vh; }
-.guide-edit-actions { flex-wrap: wrap; }
-.guide-draft-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-s2); margin: 0 0 var(--app-s3);
-  padding: var(--app-s2) var(--app-s3); border-radius: 12px; background: var(--app-inset); font-size: var(--app-t-subhead, 15px); }
-.guide-draft-note[hidden] { display: none; }
-.guide-preview, .guide-other { margin-top: var(--app-s6); }
-.guide-preview .guide-text { background: var(--app-surface); padding: var(--app-s3) var(--app-s4); border-radius: var(--app-r-lg, 16px); }
-.guide-note { font-style: italic; }
-.guide-diff { font-family: var(--app-mono, ui-monospace, monospace); font-size: var(--app-t-footnote, 13px); line-height: 1.5; background: var(--app-surface);
-  border-radius: 12px; padding: var(--app-s2) 0; overflow-x: auto; margin: var(--app-s2) 0 var(--app-s4); }
-.guide-diff-line { display: block; padding: 0 var(--app-s3) 0 28px; white-space: pre-wrap; overflow-wrap: anywhere; text-decoration: none; position: relative; }
-.guide-diff-sign { position: absolute; left: 10px; }
-.guide-diff-line.is-del { background: var(--app-bad-bg, #f6dcdc); color: #6e1414; }
-.guide-diff-line.is-ins { background: var(--app-ok-bg, #dcefdc); color: #14491d; }
-.guide-diff-line.is-same { color: var(--app-muted); }
-.guide-diff-fold { padding: 2px var(--app-s3); color: var(--app-muted); font-style: italic; background: var(--app-inset); }
-.guide-whole { margin-top: var(--app-s6); }
-.guide-whole summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s2) 0; min-height: 44px; box-sizing: border-box; }
-.guide-toc { margin: 0 0 var(--app-s4); padding: 0 var(--app-s3); border-radius: 12px; background: var(--app-surface); }
-.guide-toc summary { cursor: pointer; color: var(--app-wine); padding: var(--app-s3) 0; min-height: 44px; box-sizing: border-box; }
-.guide-toc ol { margin: 0; padding: 0 0 var(--app-s3) var(--app-s4); }
-.guide-top { margin: var(--app-s4) 0 0; }
-.guide-top a { display: inline-block; min-height: 44px; line-height: 44px; color: var(--app-wine); }
-.guide-toc li a { display: block; padding: 10px 0; color: var(--app-ink); overflow-wrap: anywhere; }
+/* The shell: each screen is app-ui's .ui-screen (router.js); while one slides over another it needs the page's own
+   ground under it (screens.css reads --bg, which the NTF kit does not set). */
+.ui-screen { background: var(--app-ground); }
+/* The router moves focus into a new screen for screen readers (the screen or its heading); no ring around a whole
+   screen or a title, which nobody tabbed to. */
+.ui-screen:focus, .ui-screen [tabindex="-1"]:focus { outline: none; }
 
-/* Paper: no edit controls, folds or buttons; link addresses written out; wide tables and code wrap instead of being cut. */
+/* The bar's Settings link: an icon the size of a tap. */
+.guide-bar-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+.guide-bar-icon svg { display: block; }
+/* Stopgap until the NTF kit fixes .app-back (ntf-design): as a flex box its chevron shrank away under a long label and
+   the label was cut with no ellipsis. A block line keeps both: the chevron, then the label ending in "...". */
+#bar-back { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 44px; }
+#bar-back::before { display: inline-block; vertical-align: middle; position: relative; top: -1px; }
+/* Settings: app core's settings screen (ui/gestures/list.css, settings.css) reads the core's tokens; here they come from
+   the NTF kit, so its rows wear the kit's colours, corners and spacing. */
+.guide-settings {
+  --pad: var(--app-gutter, 16px); --gap: 8px; --gap-in: 10px; --list-inset: 0px; --row: 52px; --row-weight: 400;
+  --tap: 44px; --border: 1px; --card-r: var(--app-r-lg, 14px); --radius: var(--app-r-sm, 10px);
+  --surface: var(--app-surface); --bg: var(--app-ground); --line: var(--app-line); --list-sep: var(--app-line);
+  --list-edge: transparent; --list-shadow: none; --muted: var(--app-muted); --accent: var(--app-wine); --link: var(--app-wine);
+  margin-top: var(--app-s4, 16px);
+}
+.guide-settings .ui-row button { font: inherit; color: var(--app-wine); background: none; border: 0; padding: 10px 0 10px 12px;
+  min-height: 44px; cursor: pointer; }
+.guide-settings .ui-setting-value { color: var(--app-muted); }
+.guide-settings [hidden] { display: none !important; }
+
 @media print {
-  .guide-pencil, .guide-toc, .guide-top, .guide-actions, .guide-toolbar, .guide-draft-note, .guide-edit-actions, .guide-foot { display: none !important; }
-  .guide-text a[href^="http"]::after, .guide-text a[href^="mailto:"]::after, .guide-text a[href^="tel:"]::after {
-    content: " (" attr(href) ")"; font-size: 0.85em; color: var(--app-muted); overflow-wrap: anywhere; }
-  .guide-text table { display: table; table-layout: fixed; width: 100%; overflow: visible; }
-  .guide-text th, .guide-text td { overflow-wrap: anywhere; }
-  .guide-text pre, .guide-diff { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .guide-whole[open] summary { display: none; }
+  .guide-foot, .guide-bar-icon { display: none !important; }
 }

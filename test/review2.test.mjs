@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, MAX_BODY_BYTES } from '../src/app.js';
-import { renderMarkdown, sectionAnchor } from '../src/render.js';
-import { listSections } from '../src/sections.js';
+import { renderMarkdown, sectionAnchor } from 'app-wiki';
+import { listSections } from 'app-wiki';
 import { req, testEnv } from './helpers.mjs';
 import { againstBaseline } from './timing.mjs';
 

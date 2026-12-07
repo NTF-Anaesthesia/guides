@@ -13,12 +13,22 @@ class Stmt {
   }
 }
 
-export function fakeD1() {
+/** A database with the real migrations applied. */
+export function migratedDb() {
   const db = new DatabaseSync(':memory:');
   const dir = new URL('../migrations/', import.meta.url);
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
     db.exec(readFileSync(new URL(f, dir), 'utf8'));
   }
+  return db;
+}
+
+export function fakeD1() {
+  return d1Over(migratedDb());
+}
+
+/** The D1 binding's shape over any node:sqlite database (tools/d1-copy-check.mjs: over a copy of the live one). */
+export function d1Over(db) {
   return {
     raw: db,
     prepare: (sql) => new Stmt(db, sql),

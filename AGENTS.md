@@ -20,20 +20,32 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
 - A locked page's text is sent only after the Worker has checked the session with `ntf-id`; every route that can show
   page text checks the page's read level first and answers `Cache-Control: private, no-store` for locked pages.
 - Markdown is drawn to HTML by the Worker only (raw HTML off, allow-listed link types); no browser-side rendering.
-- No third-party script on any page; a Content-Security-Policy with no inline script.
+- No third-party script on any page, except the owner's core at `https://core.anawj.com` (app-ui's router and
+  app-wiki's screens, exact pinned versions, never a moving address); a Content-Security-Policy with no inline script.
+- The wiki's own code (store, sections, diff, renderer, the wiki's screens and their tests) lives in app-wiki
+  (`flamingbeing/app-wiki`, private, read access for the maintainers); fixes there go through the owner, then this
+  repo bumps the version (`package.json`, `package-lock.json`, `CORE_WIKI` in `src/http.js`, the import in
+  `public/app.js`; `test/shell.test.mjs` fails if they disagree).
 - Read `NOTES.md` and `STATUS.md` before changing the app.
 - Relative paths inside the app; links to other NTF pages are absolute, e.g. https://anantf.com/.
-- Installable web apps cancel the browser's automatic install prompt: add
-  `<script>addEventListener('beforeinstallprompt', e => e.preventDefault());</script>` to the `<head>` of every page
-  that links a manifest. Keep the manifest, icons and service worker: installable, never prompted. No install buttons.
+- Installable web apps cancel the browser's automatic install prompt: here `public/app.js` does it
+  (`beforeinstallprompt`, `preventDefault`), not an inline script in the `<head>`, which the CSP would block. Keep the
+  manifest, icons and service worker: installable, never prompted. No install buttons (Settings has no Install row).
 
 ## Checks before merging
 
-- `node tools/check.mjs` (run by `.github/workflows/checks.yml`): syntax of every source file, then the unit tests
+- `npm run install-deps` once (`npm ci` through `tools/install.mjs`; installs app-wiki from its private repo: needs read access, or the deploy key in Actions), then
+  `node tools/check.mjs` (run by `.github/workflows/checks.yml`): syntax of every source file, then the unit tests
   (`node:sqlite` stands in for D1 with the real migrations; Node 22 or later). Includes the level matrix
   (`test/levels.test.mjs`): every route in `src/app.js` `ROUTES` must have an entry there, or the test fails.
 - New table or column: a new file in `migrations/`, applied with `npx wrangler d1 migrations apply guides --remote`
   **before** merging (the deploy workflow does not apply migrations).
+- Browser tests (on a maintainer's machine, never a GitHub job): `npm run e2e` (`e2e/`; `PW_CHROMIUM` for a local
+  Chromium). Back, scroll, Forward, saves, locked pages, Sign out, drafts, Settings and the update prompt, the iPhone
+  edge swipe, with zero CSP errors on every screen.
+- A change to what is read from the database: `node tools/d1-copy-check.mjs` against an export of the live D1 kept
+  outside the repo (NOTES.md).
+- Push branches inside this repo, not from a fork: forks get no secrets, so their checks cannot install app-wiki.
 - After a deploy: `TEST_DOOR_SECRET=... node tools/live-check.mjs` (ntf-id's test-door bots at every level) and read
   the Deploy run's log for `Uploaded guides`, not just the green tick.
 

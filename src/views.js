@@ -1,8 +1,20 @@
 // HTML for every screen, in the NTF kit (design.anantf.com/v1/), light only. Text from the database is either
 // escaped or drawn by render.js; nothing here builds HTML from unescaped input.
 
-import { esc, KIT } from './http.js';
+import { CORE_UI, CORE_WIKI, esc, KIT } from './http.js';
 import { isLocked, isMember, memberLevelLabel } from './levels.js';
+import { createViews } from 'app-wiki';
+
+const V = createViews({ changesSub: 'The latest 50 saves on the guides you can read.' });
+
+// Lucide "settings" (ISC licence; the same drawing as app-ui's icons/lucide.js), in the bar; the link's name is "Settings".
+const ICON_SETTINGS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0' +
+  'l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-' +
+  '.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a' +
+  '2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.7' +
+  '3l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.' +
+  '73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
 
 const ICON_LOCK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/>' +
@@ -86,19 +98,28 @@ function pageAddress(ctx) {
 function bar(ctx, { back = false, backHref = '/', backLabel = 'Guides' } = {}) {
   // The home page leads back to the department site; every other page back up the wiki.
   const lead = back
-    ? `<a class="app-bar-btn app-back" href="${esc(backHref)}">${esc(backLabel)}</a>`
-    : '<a class="app-bar-btn app-back" href="https://anantf.com/">anantf.com</a>';
+    ? `<a class="app-bar-btn app-back" href="${esc(backHref)}" id="bar-back">${esc(backLabel)}</a>`
+    : '<a class="app-bar-btn app-back" href="https://anantf.com/" id="bar-back">anantf.com</a>';
   // No account link when the sign-in check itself failed: "Sign in" would loop for someone already signed in.
   const trail = ctx.idFailed ? ''
     : ctx.who
-      ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}">Sign out</a>`
-      : `<a class="app-bar-btn" href="${esc(signInUrl(ctx))}">Sign in</a>`;
+      ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}" id="bar-account">Sign out</a>`
+      : `<a class="app-bar-btn" href="${esc(signInUrl(ctx))}" id="bar-account">Sign in</a>`;
+  const gear = `<a class="app-bar-btn guide-bar-icon" href="/settings" id="bar-settings" aria-label="Settings" title="Settings">${ICON_SETTINGS}</a>`;
   return `<header class="app-bar app-bar--static"><div class="app-bar-row"><div class="app-bar-lead">${lead}</div>` +
-    `<div class="app-bar-title"></div><div class="app-bar-trail">${trail}</div></div></header>`;
+    `<div class="app-bar-title"></div><div class="app-bar-trail">${gear}${trail}</div></div></header>`;
 }
 
+// The title in the browser's tab and a link preview ("Guides" on its own is the home page).
+export const fullTitle = (title) => (title === 'Guides' ? 'NTF guides' : `${title} · NTF guides`);
+
+// A whole page: the bar, and the screen app-ui's router adopts as its first (public/app.js). For a page part
+// (ctx.part: the shell asking for the next screen, see src/app.js) only the screen's HTML is answered; its title goes
+// in the Wiki-Title header, so ctx.view keeps it for the reply.
 export function layout(ctx, { title, body, back = false, description = '', backHref = '/', backLabel = 'Guides' }) {
-  const full = title === 'Guides' ? 'NTF guides' : `${title} · NTF guides`;
+  ctx.view = { title };
+  if (ctx.part) return body;
+  const full = fullTitle(title);
   const desc = description || 'Guides for anaesthesia trainees and consultants at NTF: open how-to pages and members-only guides.';
   return `<!doctype html><html lang="en-GB" class="app" data-theme="light"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -111,9 +132,13 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="/app.css?v=6"><script src="/app.js?v=7" defer></script>
+<link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="${CORE_UI}ui/gestures/screens.css">
+<link rel="stylesheet" href="${CORE_UI}ui/gestures/list.css"><link rel="stylesheet" href="${CORE_UI}ui/gestures/settings.css">
+<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=10">
+<link rel="modulepreload" href="${CORE_UI}ui/router.js"><link rel="modulepreload" href="${CORE_WIKI}screens/index.js">
+<script type="module" src="/app.js?v=10"></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
-<main class="app-main" id="main">${body}</main></body></html>`;
+<main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="${esc(title)}">${body}</section></main></body></html>`;
 }
 
 function card(ctx, page, readable, renderInline) {
@@ -174,36 +199,6 @@ export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canR
   });
 }
 
-export function pageView(ctx, { page, rev, renderMarkdown, editable = false, history = false, saved = false, restored = false, unchanged = false }) {
-  // The editor's name only for those who may see the history (members who can read the page); the date for all.
-  const meta = rev && rev.at
-    ? `<p class="guide-meta">Last changed ${esc(fmtDate(rev.at))}${history && rev.author_name ? ` by ${esc(rev.author_name)}` : ''}.</p>`
-    : '';
-  const editHref = editable ? `/${page.slug}/edit` : '';
-  const toc = [];
-  const text = rev ? renderMarkdown(rev.body, { editHref, toc }) : '<p>No text yet.</p>';
-  const contents = contentsHtml(toc);
-  // A long guide (one with a contents list) ends with a way back up to the bar (Sign out) and the contents. "#" is the top of the page.
-  const top = contents ? '<p class="guide-top"><a href="#">Back to the top</a></p>' : '';
-  const actions = [
-    editable ? `<a class="app-btn app-btn--outline app-btn--compact" href="${esc(editHref)}">Edit page</a>` : '',
-    history ? `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">History</a>` : '',
-  ].join('');
-  return layout(ctx, {
-    title: page.title,
-    back: true,
-    description: summaryText(page),
-    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${idDownNote(ctx)}` + noticeHtml(page.slug, { saved, restored, unchanged }) + contents +
-      `<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>${top}${meta}` +
-      (actions ? `<div class="app-btn-row guide-actions">${actions}</div>` : ''),
-  });
-}
-
-// The card summary as plain text for the share card (links reduced to their words). Summaries are shown to everyone.
-function summaryText(page) {
-  return String(page.summary || '').replace(/\[([^\]]{0,200})\]\([^)]{0,500}\)/g, '$1').slice(0, 300);
-}
-
 const LOCKED_DESC = 'Members only: sign in with Google to read this guide.';
 // For a signed-out reader, wherever a sign-in starts: a sign-in is renewed on each visit, so it does not run out.
 const SHARED_NOTE = '<p class="guide-foot guide-shared">On a shared computer, tap Sign out when you finish: you stay signed in on this device until you tap Sign out. Sign out of Google too if you used your own Google account.</p>';
@@ -246,162 +241,19 @@ export function messageView(ctx, title, text, link = null) {
   });
 }
 
-// --- Editing -------------------------------------------------------------------------------------------------------
-
-const TOOLS = [
-  ['bold', 'Bold', '<path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/>'],
-  ['heading', 'Heading', '<path d="M6 4v16M18 4v16M6 12h12"/>'],
-  ['list', 'List', '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
-  ['link', 'Link', '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'],
-  ['table', 'Table', '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>'],
-];
-
-function toolbar() {
-  const btns = TOOLS.map(([cmd, label, path]) => `<button type="button" class="guide-tool" data-cmd="${cmd}" aria-label="${label}" title="${label}">` +
-    `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg></button>`).join('');
-  return `<div class="guide-toolbar" role="toolbar" aria-label="Formatting" hidden>${btns}</div>`;
+// Settings: the frame the shell fills with app core's settings screen (public/app.js draws the same frame for a
+// Settings screen it opens itself). Without the script: a line saying so.
+export const SETTINGS_BODY = '<h1 class="app-large-title">Settings</h1><div class="guide-settings" data-guide-settings></div>' +
+  '<noscript><p class="app-text">Settings need JavaScript.</p></noscript>';
+export function settingsView(ctx) {
+  return layout(ctx, { title: 'Settings', back: true, body: SETTINGS_BODY });
 }
 
-function sectionLabel(text, section) {
-  if (section === null) return 'Whole page';
-  if (section === 0) return 'Top of the page';
-  // Cut first, then trim: the trailing-#s pattern is quadratic on a long run of spaces.
-  const first = String(text).slice(0, 200).split(/\r\n?|\n/, 1)[0].replace(/^#+\s*/, '').slice(0, 120)
-    .replace(/\s*#+\s*$/, '').trim();
-  return `Section: ${first}`;
-}
-
-// The edit form. `text` goes into the box as typed (escaped); the newline after <textarea> keeps a leading newline.
-// `anchor`: the id of the section's heading on the page (checked by the caller), so Cancel lands back at it.
-function editForm(ctx, { page, text, section, baseRev, note, anchor = '' }) {
-  const draftKey = `${page.slug}:${section === null ? 'all' : section}`;
-  // The section is in the address too, so a refused save (signed out meanwhile) signs in back to this section.
-  const action = `/${page.slug}/edit${section === null ? '' : `?section=${section}`}`;
-  const back = `/${page.slug === 'home' ? '' : page.slug}${anchor ? `#${anchor}` : ''}`;
-  return `<form method="post" action="${esc(action)}" class="guide-edit" data-draft="${esc(draftKey)}" data-base="${esc(baseRev ?? '')}">
-<input type="hidden" name="section" value="${esc(section ?? '')}"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">
-<input type="hidden" name="anchor" value="${esc(anchor)}">
-<p class="guide-draft-note" hidden role="status"><span data-draft-text>Your unsaved text from earlier in this tab was brought back.</span>
-<button class="app-btn app-btn--plain app-btn--compact" type="button" data-discard>Throw it away</button></p>
-${toolbar()}
-<label class="app-field"><span class="app-field-label">Text (Markdown: **bold**, ## heading, - list)</span>
-<textarea class="app-input guide-box" name="body" rows="16" autocapitalize="sentences" autocomplete="off" spellcheck="true">
-${esc(text)}</textarea></label>
-<label class="app-field"><span class="app-field-label">What you changed (optional)</span>
-<input class="app-input" type="text" name="note" maxlength="200" value="${esc(note)}" autocomplete="off" enterkeyhint="done"></label>
-<div class="app-btn-row guide-edit-actions"><button class="app-btn app-btn--primary" type="submit" name="action" value="save">Save</button>
-<button class="app-btn app-btn--outline" type="submit" name="action" value="preview" formaction="${esc(`${action}#preview`)}">Preview</button>
-<a class="app-btn app-btn--plain" href="${esc(back)}">Cancel</a></div>
-</form>`;
-}
-
-export function editView(ctx, { page, text, section, baseRev, note, anchor = '', preview = '', error = '' }) {
-  return layout(ctx, {
-    title: `Edit ${page.title}`,
-    back: true, backHref: `/${page.slug}`, backLabel: page.title,
-    body: `<h1 class="app-large-title">Edit</h1><p class="guide-sub">${esc(page.title)} · ${esc(sectionLabel(text, section))}</p>` +
-      (error ? `<p class="guide-error" role="alert">${esc(error)}</p>` : '') +
-      editForm(ctx, { page, text, section, baseRev, note, anchor }) +
-      (preview ? `<section class="guide-preview" id="preview" aria-label="Preview"><h2 class="app-section-header">Preview</h2><article class="app-text guide-text">${preview}</article></section>` : ''),
-  });
-}
-
-// `twin`: his section's heading appears more than once and the page's headings changed, so his part cannot be found.
-export function conflictView(ctx, { page, text, section, baseRev, note, anchor = '', newerText, yours, by, at, twin = false }) {
-  const who = by ? `${esc(by)}, ${esc(fmtDateTime(at))}` : 'someone else';
-  const where = twin
-    ? 'and the heading of the part you edited appears more than once on the page, so it cannot be told which one is yours'
-    : 'and the part you edited moved';
-  const intro = yours === null
-    ? `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it. Nothing was overwritten. ` +
-      'Your text is in the box; the newer text is below it. Copy across what you need, then save again.</p>'
-    : `<p class="guide-error" role="alert">This page was saved by ${who} after you opened it, ${where}. ` +
-      'Nothing was overwritten. The box now holds the newer page; your text is below it. Copy your changes in, then save.</p>';
-  // The read-only box is named by the heading above it.
-  const box = (heading, value) => `<section class="guide-other"><h2 class="app-section-header" id="guide-other-title">${heading}</h2>` +
-    `<textarea class="app-input guide-box" readonly rows="10" aria-labelledby="guide-other-title">\n${esc(value)}</textarea></section>`;
-  const other = yours === null ? box('The newer text', newerText) : box('Your text (not saved)', yours);
-  return layout(ctx, {
-    title: `Edit ${page.title}`,
-    back: true, backHref: `/${page.slug}`, backLabel: page.title,
-    body: `<h1 class="app-large-title">Edit</h1><p class="guide-sub">${esc(page.title)} · ${esc(sectionLabel(text, section))}</p>${intro}` +
-      editForm(ctx, { page, text, section, baseRev, note, anchor }).replace('class="guide-edit"', 'class="guide-edit" data-nodraft="1"') + other,
-  });
-}
-
-// --- History ------------------------------------------------------------------------------------------------------
-
-// `older`: the id to page back from when there are older versions; `newest`: this is the first page; `before`: the
-// ?before= of this page (carried to each version, so its back link returns here).
-export function historyView(ctx, { page, list, older = null, newest = true, before = null }) {
-  const from = before ? `?before=${before}` : '';
-  const rows = list.map((r) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(page.slug)}/rev/${r.id}${esc(from)}"><span class="app-row-body">` +
-    `<span class="app-row-title">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${r.id === page.current_rev ? ' · current' : ''}</span>` +
-    `<span class="app-row-sub">${r.note ? esc(r.note) : 'No note'}</span></span></a></li>`).join('');
-  return layout(ctx, {
-    title: `History of ${page.title}`,
-    back: true, backHref: `/${page.slug}`, backLabel: page.title,
-    body: `<h1 class="app-large-title">History</h1><p class="guide-sub">${esc(page.title)}. Nothing is ever deleted; restoring makes a new version.</p>` +
-      `<ul class="app-list">${rows || `<li class="app-row"><span class="app-row-body">${newest ? 'No versions yet.' : 'No older versions.'}</span></li>`}</ul>` +
-      (older || !newest
-        ? `<div class="app-btn-row guide-actions">${newest ? '' : `<a class="app-btn app-btn--plain app-btn--compact" href="/${esc(page.slug)}/history">Newest versions</a>`}` +
-          `${older ? `<a class="app-btn app-btn--outline app-btn--compact" href="/${esc(page.slug)}/history?before=${esc(older)}">Older versions</a>` : ''}</div>`
-        : ''),
-  });
-}
-
-function diffHtml(diff) {
-  if (!diff.some((d) => d.op === 'del' || d.op === 'ins')) return '<p class="app-text">No changes to the text.</p>';
-  const rows = diff.map((d) => {
-    if (d.op === 'fold') return `<div class="guide-diff-fold">${d.count} unchanged line${d.count === 1 ? '' : 's'}</div>`;
-    const tag = d.op === 'del' ? 'del' : d.op === 'ins' ? 'ins' : 'span';
-    const sign = d.op === 'del' ? '−' : d.op === 'ins' ? '+' : ' ';
-    // The sign is drawn for the eye; a screen reader hears the word (phone readers say nothing for del and ins).
-    const said = d.op === 'del' ? '<span class="app-sr">Removed: </span>' : d.op === 'ins' ? '<span class="app-sr">Added: </span>' : '';
-    return `<${tag} class="guide-diff-line is-${d.op}"><span class="guide-diff-sign" aria-hidden="true">${sign}</span>${said}${esc(d.text) || ' '}</${tag}>`;
-  }).join('');
-  return `<div class="guide-diff">${rows}</div>`;
-}
-
-// `before`: the history page he came from (?before=), so the back link returns to it.
-export function revisionView(ctx, { page, rev, prev, diff, rendered, current, editable, before = null }) {
-  const restore = editable && !current
-    ? `<div class="app-btn-row guide-actions"><a class="app-btn app-btn--outline app-btn--compact" href="/${esc(page.slug)}/rev/${rev.id}/restore">Restore this version</a></div>`
-    : '';
-  return layout(ctx, {
-    title: `Version of ${page.title}`,
-    back: true, backHref: `/${page.slug}/history${before ? `?before=${before}` : ''}`, backLabel: 'History',
-    body: `<h1 class="app-large-title">${esc(fmtDateTime(rev.at))}</h1>` +
-      `<p class="guide-sub">${esc(page.title)} · saved by ${esc(rev.author_name)}${current ? ' · current version' : ''}</p>` +
-      (rev.note ? `<p class="app-text guide-note">“${esc(rev.note)}”</p>` : '') +
-      `<h2 class="app-section-header">${prev ? `Changes since ${esc(fmtDateTime(prev.at))}` : 'First version'}</h2>${diffHtml(diff)}${restore}` +
-      `<details class="guide-whole"><summary>This version as a page</summary><article class="app-text guide-text">${rendered}</article></details>`,
-  });
-}
-
-export function restoreView(ctx, { page, rev, current, baseRev }) {
-  const body = current
-    ? '<p class="app-text">This is already the current version.</p>'
-    : `<p class="app-text">Restore the version of ${esc(fmtDateTime(rev.at))} by ${esc(rev.author_name)}? ` +
-      'It becomes the newest version; the present text stays in the history.</p>' +
-      `<form method="post" action="/${esc(page.slug)}/rev/${rev.id}/restore"><input type="hidden" name="base_rev" value="${esc(baseRev ?? '')}">` +
-      `<div class="app-btn-stack"><button class="app-btn app-btn--primary" type="submit">Restore</button>` +
-      `<a class="app-btn app-btn--plain" href="/${esc(page.slug)}/rev/${rev.id}">Cancel</a></div></form>`;
-  return layout(ctx, {
-    title: `Restore ${page.title}`,
-    back: true, backHref: `/${page.slug}/rev/${rev.id}`, backLabel: 'Version',
-    body: `<h1 class="app-large-title">Restore</h1><p class="guide-sub">${esc(page.title)}</p>${body}`,
-  });
-}
-
-export function changesView(ctx, { list }) {
-  const rows = list.map((r) => `<li><a class="app-row app-row--action guide-rev" href="/${esc(r.slug)}/rev/${r.id}"><span class="app-row-body">` +
-    `<span class="app-row-title">${esc(r.title)}</span>` +
-    `<span class="app-row-sub">${esc(fmtDateTime(r.at))} · ${esc(r.author_name)}${r.note ? ` · ${esc(r.note)}` : ''}</span></span></a></li>`).join('');
-  return layout(ctx, {
-    title: 'Recent changes',
-    back: true,
-    body: '<h1 class="app-large-title">Recent changes</h1><p class="guide-sub">The latest 50 saves on the guides you can read.</p>' +
-      `<ul class="app-list">${rows || '<li class="app-row"><span class="app-row-body">No changes yet.</span></li>'}</ul>`,
-  });
-}
+// --- The wiki's screens, from app-wiki ---------------------------------------------------------------------------
+export const pageView = (ctx, d) => layout(ctx, V.page({ ...d, lead: idDownNote(ctx) }));
+export const editView = (ctx, d) => layout(ctx, V.edit(d));
+export const conflictView = (ctx, d) => layout(ctx, V.conflict(d));
+export const historyView = (ctx, d) => layout(ctx, V.history(d));
+export const revisionView = (ctx, d) => layout(ctx, V.revision(d));
+export const restoreView = (ctx, d) => layout(ctx, V.restore(d));
+export const changesView = (ctx, d) => layout(ctx, V.changes(d));

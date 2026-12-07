@@ -3,9 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle } from '../src/app.js';
-import { renderMarkdown, headingId } from '../src/render.js';
-import { replaceSection } from '../src/sections.js';
-import { saveRevision, getPageMeta } from '../src/store.js';
+import { renderMarkdown, headingId } from 'app-wiki';
+import { replaceSection } from 'app-wiki';
+import { saveRevision, getPageMeta } from 'app-wiki';
 import { req, testEnv } from './helpers.mjs';
 import { best, bestAsync } from './timing.mjs';
 
