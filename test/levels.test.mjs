@@ -49,7 +49,7 @@ test('the seeded pages: seven, four locked at the three levels', () => {
   const levels = Object.fromEntries(pagesOf(env).map((p) => [p.slug, p.read_level]));
   assert.deepEqual(levels, {
     home: 'open', 'leave-and-call': 'open', 'baby-mo': 'open',
-    'new-mo': 'resident', resident: 'resident', 'senior-resident': 'senior', ac: 'consultant',
+    'new-mo': 'resident', junior: 'resident', 'senior-resident': 'senior', ac: 'consultant',
   });
 });
 
@@ -164,7 +164,7 @@ for (const [label, ID] of [
       for (const p of pagesOf(env)) if (p.read_level !== 'open') assert.ok(!body.includes(markers[p.slug]), path);
       assert.ok(body.includes('sign-in check'), `${path} says the sign-in check did not answer`);
     }
-    for (const path of ['/ac', '/resident', '/any-member', '/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
+    for (const path of ['/ac', '/junior', '/any-member', '/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
       const res = await handle(req(path, { identity: 'consultant' }), env);
       assert.equal(res.status, 503, path);
       const body = await res.text();

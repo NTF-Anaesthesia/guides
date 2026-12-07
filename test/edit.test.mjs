@@ -74,8 +74,8 @@ test('a moved section is found again by its heading line', () => {
 });
 
 test('the pencils match the sections', () => {
-  const html = renderMarkdown(PAGE, { editHref: '/resident/edit' });
-  const hrefs = [...html.matchAll(/href="\/resident\/edit\?section=(\d+)"/g)].map((m) => Number(m[1]));
+  const html = renderMarkdown(PAGE, { editHref: '/junior/edit' });
+  const hrefs = [...html.matchAll(/href="\/junior\/edit\?section=(\d+)"/g)].map((m) => Number(m[1]));
   assert.deepEqual(hrefs, [1, 2, 3, 4]);
   assert.ok(!renderMarkdown(PAGE).includes('guide-pencil'));
 });
@@ -108,15 +108,15 @@ const post = (env, path, identity, form, headers = {}) => handle(req(path, { ide
 
 test('section edit through the site: only that section changes; author, note and base are kept', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  const form = await (await handle(req('/resident/edit?section=2', { identity: 'resident' }), env)).text();
+  const base = setBody(env, 'junior', PAGE);
+  const form = await (await handle(req('/junior/edit?section=2', { identity: 'resident' }), env)).text();
   assert.ok(form.includes('name="base_rev" value="' + base + '"'));
   assert.ok(form.includes('## Alpha child'));
   assert.ok(!form.includes('Gamma text'));
-  const res = await post(env, '/resident/edit', 'resident', { body: '## Alpha child\r\n\r\nRewritten.\r\n\r\n', section: '2', base_rev: String(base), note: 'tidy\nup', action: 'save' });
+  const res = await post(env, '/junior/edit', 'resident', { body: '## Alpha child\r\n\r\nRewritten.\r\n\r\n', section: '2', base_rev: String(base), note: 'tidy\nup', action: 'save' });
   assert.equal(res.status, 303);
-  const now = await current(env, 'resident');
-  assert.match(res.headers.get('Location'), new RegExp(`/resident\\?saved=${now.id}#alpha-child$`));
+  const now = await current(env, 'junior');
+  assert.match(res.headers.get('Location'), new RegExp(`/junior\\?saved=${now.id}#alpha-child$`));
   assert.equal(now.body, PAGE.replace(getSection(PAGE, 2).text, '## Alpha child\n\nRewritten.\n\n'));
   assert.equal(now.author_name, 'Ravi Kumar');
   assert.equal(now.note, 'tidy up');
@@ -147,9 +147,9 @@ test('a stale save is refused; the text is kept and shown with the newer one', a
 
 test('a stale save whose section went: the box holds the newer page, the text is shown beside it', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  setBody(env, 'resident', PAGE.replace('# Gamma #', '# Renamed'));
-  const res = await post(env, '/resident/edit', 'resident', { body: '# Gamma #\nZZMINE2\n', section: '4', base_rev: String(base), action: 'save' });
+  const base = setBody(env, 'junior', PAGE);
+  setBody(env, 'junior', PAGE.replace('# Gamma #', '# Renamed'));
+  const res = await post(env, '/junior/edit', 'resident', { body: '# Gamma #\nZZMINE2\n', section: '4', base_rev: String(base), action: 'save' });
   assert.equal(res.status, 409);
   const html = await res.text();
   assert.ok(html.includes('ZZMINE2'));
@@ -176,7 +176,7 @@ test('edit levels: open pages need consultant level or admin; locked pages whoev
   assert.equal(await status('/leave-and-call/edit', 'consultant'), 200);
   assert.equal(await status('/leave-and-call/edit', 'admin'), 200);
   assert.equal(await status('/leave-and-call/edit', 'signedout'), 403);
-  assert.equal(await status('/resident/edit', 'resident'), 200);
+  assert.equal(await status('/junior/edit', 'resident'), 200);
   assert.equal(await status('/senior-resident/edit', 'resident'), 403);
   assert.equal(await status('/ac/edit', 'admin'), 200);
   // Pencils only for those who may edit.
@@ -192,38 +192,38 @@ test('edit levels: open pages need consultant level or admin; locked pages whoev
 
 test('a save from another site is refused', async () => {
   const env = testEnv();
-  const cur = await current(env, 'resident');
+  const cur = await current(env, 'junior');
   const form = { body: 'x', section: '', base_rev: String(cur.id), action: 'save' };
   for (const headers of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }]) {
-    assert.equal((await post(env, '/resident/edit', 'resident', form, headers)).status, 403);
+    assert.equal((await post(env, '/junior/edit', 'resident', form, headers)).status, 403);
   }
   // An older browser without Sec-Fetch-Site: Origin must match.
-  const r = new Request('https://guides.anantf.com/resident/edit', {
+  const r = new Request('https://guides.anantf.com/junior/edit', {
     method: 'POST', body: new URLSearchParams(form).toString(),
     headers: { Cookie: '__Secure-ntf_sid=tok-resident', 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'https://evil.example' },
   });
   assert.equal((await handle(r, env)).status, 403);
-  assert.equal((await current(env, 'resident')).id, cur.id);
+  assert.equal((await current(env, 'junior')).id, cur.id);
 });
 
 test('the 90 KB cap: refused with the text kept', async () => {
   const env = testEnv();
-  const cur = await current(env, 'resident');
+  const cur = await current(env, 'junior');
   const big = `${'x'.repeat(100)}\n`.repeat(950); // about 96 KB
-  const res = await post(env, '/resident/edit', 'resident', { body: big, section: '', base_rev: String(cur.id), action: 'save' });
+  const res = await post(env, '/junior/edit', 'resident', { body: big, section: '', base_rev: String(cur.id), action: 'save' });
   assert.equal(res.status, 413);
   const html = await res.text();
   assert.ok(html.includes('at most 90 KB'));
   assert.ok(html.includes('x'.repeat(100)));
-  assert.equal((await current(env, 'resident')).id, cur.id);
-  const ok = await post(env, '/resident/edit', 'resident', { body: big.slice(0, 90000), section: '', base_rev: String(cur.id), action: 'save' });
+  assert.equal((await current(env, 'junior')).id, cur.id);
+  const ok = await post(env, '/junior/edit', 'resident', { body: big.slice(0, 90000), section: '', base_rev: String(cur.id), action: 'save' });
   assert.equal(ok.status, 303);
 });
 
 test('preview is drawn by the server, safely, and saves nothing', async () => {
   const env = testEnv();
-  const cur = await current(env, 'resident');
-  const res = await post(env, '/resident/edit', 'resident', {
+  const cur = await current(env, 'junior');
+  const res = await post(env, '/junior/edit', 'resident', {
     body: '**bold** <script>alert(1)</script> [x](javascript:alert(1))', section: '', base_rev: String(cur.id), action: 'preview',
   });
   assert.equal(res.status, 200);
@@ -232,52 +232,52 @@ test('preview is drawn by the server, safely, and saves nothing', async () => {
   assert.ok(!html.includes('<script>alert'));
   assert.ok(!html.includes('href="javascript:'));
   assert.equal(res.headers.get('Cache-Control'), PRIVATE);
-  assert.equal((await current(env, 'resident')).id, cur.id);
+  assert.equal((await current(env, 'junior')).id, cur.id);
 });
 
 test('saving the same text makes no new revision', async () => {
   const env = testEnv();
-  const cur = await current(env, 'resident');
-  const res = await post(env, '/resident/edit', 'resident', { body: cur.body, section: '', base_rev: String(cur.id), action: 'save' });
+  const cur = await current(env, 'junior');
+  const res = await post(env, '/junior/edit', 'resident', { body: cur.body, section: '', base_rev: String(cur.id), action: 'save' });
   assert.equal(res.status, 303);
   assert.match(res.headers.get('Location'), /unchanged=1/);
-  assert.equal((await current(env, 'resident')).id, cur.id);
+  assert.equal((await current(env, 'junior')).id, cur.id);
 });
 
 test('history, inline diff, and restore as a new revision after one confirm', async () => {
   const env = testEnv();
-  const first = (await current(env, 'resident')).id;
-  const second = setBody(env, 'resident', 'Line one\nLine two ZZOLD\n');
-  setBody(env, 'resident', 'Line one\nLine two ZZNEW\n');
-  const hist = await (await handle(req('/resident/history', { identity: 'resident' }), env)).text();
+  const first = (await current(env, 'junior')).id;
+  const second = setBody(env, 'junior', 'Line one\nLine two ZZOLD\n');
+  setBody(env, 'junior', 'Line one\nLine two ZZNEW\n');
+  const hist = await (await handle(req('/junior/history', { identity: 'resident' }), env)).text();
   assert.equal([...hist.matchAll(/class="app-row app-row--action guide-rev"/g)].length, 3);
-  assert.ok(hist.includes(`/resident/rev/${first}`));
+  assert.ok(hist.includes(`/junior/rev/${first}`));
 
-  const diff = await (await handle(req(`/resident/rev/${second}`, { identity: 'resident' }), env)).text();
+  const diff = await (await handle(req(`/junior/rev/${second}`, { identity: 'resident' }), env)).text();
   assert.match(diff, /<del class="guide-diff-line is-del">.*This guide is being moved here\./);
   assert.match(diff, /<ins class="guide-diff-line is-ins">.*Line two ZZOLD/);
-  assert.ok(diff.includes(`/resident/rev/${second}/restore`));
+  assert.ok(diff.includes(`/junior/rev/${second}/restore`));
 
-  const ask = await handle(req(`/resident/rev/${second}/restore`, { identity: 'resident' }), env);
+  const ask = await handle(req(`/junior/rev/${second}/restore`, { identity: 'resident' }), env);
   assert.equal(ask.status, 200);
   const askHtml = await ask.text();
   assert.ok(askHtml.includes('method="post"'));
-  const now = await current(env, 'resident');
+  const now = await current(env, 'junior');
   assert.ok(askHtml.includes(`name="base_rev" value="${now.id}"`));
   // A GET never restores.
-  assert.equal((await current(env, 'resident')).id, now.id);
+  assert.equal((await current(env, 'junior')).id, now.id);
 
   // A stale confirm is refused.
-  const stale = await post(env, `/resident/rev/${second}/restore`, 'resident', { base_rev: String(second) });
+  const stale = await post(env, `/junior/rev/${second}/restore`, 'resident', { base_rev: String(second) });
   assert.equal(stale.status, 409);
 
-  const res = await post(env, `/resident/rev/${second}/restore`, 'resident', { base_rev: String(now.id) });
+  const res = await post(env, `/junior/rev/${second}/restore`, 'resident', { base_rev: String(now.id) });
   assert.equal(res.status, 303);
-  const after = await current(env, 'resident');
+  const after = await current(env, 'junior');
   assert.ok(after.id > now.id);
   assert.equal(after.body, 'Line one\nLine two ZZOLD\n');
   assert.match(after.note, /^Restored the version of /);
-  const total = env.DB.raw.prepare("SELECT count(*) AS n FROM revisions r JOIN pages p ON p.id = r.page WHERE p.slug = 'resident'").get().n;
+  const total = env.DB.raw.prepare("SELECT count(*) AS n FROM revisions r JOIN pages p ON p.id = r.page WHERE p.slug = 'junior'").get().n;
   assert.equal(total, 4);
 });
 
@@ -294,7 +294,7 @@ test('Recent changes lists only pages the reader may read', async () => {
   const env = testEnv();
   setBody(env, 'ac', 'ZZACTEXT');
   env.DB.raw.prepare("UPDATE revisions SET note = 'ZZACNOTE' WHERE body = 'ZZACTEXT'").run();
-  setBody(env, 'resident', 'ZZRESTEXT');
+  setBody(env, 'junior', 'ZZRESTEXT');
   const as = async (identity) => (await handle(req('/changes', { identity }), env));
   assert.equal((await as('signedout')).status, 403);
   const senior = await (await as('senior')).text();
@@ -311,12 +311,12 @@ test('Recent changes lists only pages the reader may read', async () => {
 
 test('the edit form: toolbar, text box, preview, draft key tied to the page and section', async () => {
   const env = testEnv();
-  const html = await (await handle(req('/resident/edit?section=0', { identity: 'resident' }), env)).text();
+  const html = await (await handle(req('/junior/edit?section=0', { identity: 'resident' }), env)).text();
   for (const cmd of ['bold', 'heading', 'list', 'link', 'table']) assert.ok(html.includes(`data-cmd="${cmd}"`), cmd);
-  assert.ok(html.includes('data-draft="resident:0"'));
+  assert.ok(html.includes('data-draft="junior:0"'));
   assert.ok(html.includes('data-member="102"'));
   assert.ok(html.includes('value="preview"'));
   assert.ok(!/ style="/.test(html));
-  assert.equal((await handle(req('/resident/edit?section=99', { identity: 'resident' }), env)).status, 404);
-  assert.equal((await handle(req('/resident/edit?section=x', { identity: 'resident' }), env)).status, 404);
+  assert.equal((await handle(req('/junior/edit?section=99', { identity: 'resident' }), env)).status, 404);
+  assert.equal((await handle(req('/junior/edit?section=x', { identity: 'resident' }), env)).status, 404);
 });

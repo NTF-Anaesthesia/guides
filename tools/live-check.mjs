@@ -7,7 +7,7 @@ const secret = process.env.TEST_DOOR_SECRET;
 if (!secret) { console.error('TEST_DOOR_SECRET missing'); process.exit(2); }
 
 const RANK = { signedout: -1, none: 0, resident: 1, senior: 2, consultant: 3, admin: 3 };
-const PAGES = { 'leave-and-call': -1, 'baby-mo': -1, 'new-mo': 1, resident: 1, 'senior-resident': 2, ac: 3 };
+const PAGES = { 'leave-and-call': -1, 'baby-mo': -1, 'new-mo': 1, junior: 1, 'senior-resident': 2, ac: 3 };
 let failed = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed++; };
 
@@ -61,8 +61,8 @@ const post = await fetch(`${base}/ac`, { method: 'POST', redirect: 'manual' });
 ok(post.status === 405 && post.headers.get('Allow') === 'GET, HEAD', `POST /ac is refused (${post.status}, Allow ${post.headers.get('Allow')})`);
 
 // Editing (S5): who gets the edit form and the history; a cross-site save is refused; a preview is drawn by the server.
-const EDIT = { signedout: [], none: [], resident: ['new-mo', 'resident'], senior: ['new-mo', 'resident', 'senior-resident'],
-  consultant: ['leave-and-call', 'baby-mo', 'new-mo', 'resident', 'senior-resident', 'ac'], admin: ['leave-and-call', 'baby-mo', 'new-mo', 'resident', 'senior-resident', 'ac'] };
+const EDIT = { signedout: [], none: [], resident: ['new-mo', 'junior'], senior: ['new-mo', 'junior', 'senior-resident'],
+  consultant: ['leave-and-call', 'baby-mo', 'new-mo', 'junior', 'senior-resident', 'ac'], admin: ['leave-and-call', 'baby-mo', 'new-mo', 'junior', 'senior-resident', 'ac'] };
 for (const who of Object.keys(RANK)) {
   const cookie = await cookieFor(who);
   const headers = cookie ? { Cookie: cookie } : {};
@@ -79,9 +79,9 @@ for (const who of Object.keys(RANK)) {
   if (who === 'resident') {
     const form = new URLSearchParams({ body: '**hi**', section: '', base_rev: '1', action: 'preview' }).toString();
     const type = { 'Content-Type': 'application/x-www-form-urlencoded' };
-    const cross = await fetch(`${base}/resident/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: 'https://example.com' }, redirect: 'manual' });
+    const cross = await fetch(`${base}/junior/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: 'https://example.com' }, redirect: 'manual' });
     ok(cross.status === 403, `resident: cross-site POST refused (${cross.status})`);
-    const same = await fetch(`${base}/resident/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: base }, redirect: 'manual' });
+    const same = await fetch(`${base}/junior/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: base }, redirect: 'manual' });
     ok(same.status === 200 && (await same.text()).includes('<strong>hi</strong>'), `resident: preview drawn by the server (${same.status})`);
   }
   const ch = await fetch(`${base}/changes`, { headers, redirect: 'manual' });
