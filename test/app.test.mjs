@@ -36,7 +36,7 @@ test('home: signed in but not added sees all four locked with who can add them',
   const body = await (await handle(req('/', { identity: 'none' }), env)).text();
   assert.ok(body.includes(', not a member yet.'));
   assert.equal((body.match(/is-locked/g) || []).length, 4);
-  assert.ok(body.includes('Any member (resident or above) or an admin can add you.'));
+  assert.ok(body.includes('Any member (MOPEX or above) or an admin can add you.'));
 });
 
 test('padlock page: signed out gets a sign-in button back to the same page', async () => {

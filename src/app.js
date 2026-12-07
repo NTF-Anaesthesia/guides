@@ -249,7 +249,7 @@ async function edit(ctx, env, { slug }) {
 }
 
 function historyRefusal(ctx) {
-  return ctx.who ? 'The history is for members (resident or above). Any member can add you.' : 'Sign in to see the history.';
+  return ctx.who ? 'The history is for members (MOPEX or above). Any member can add you.' : 'Sign in to see the history.';
 }
 
 function editRefusal(ctx, meta) {
@@ -361,7 +361,7 @@ async function changes(ctx, env) {
     return reply(ctx, messageView(ctx, 'Recent changes', 'Sign in to see recent changes.', { href: signInUrl(ctx), label: 'Sign in with Google', primary: true }), { status: 403 });
   }
   if (r.kind === 'refused') {
-    return reply(ctx, messageView(ctx, 'Recent changes', 'Recent changes are for members (resident or above). Any member can add you.', { href: '/', label: 'All guides' }), { status: 403 });
+    return reply(ctx, messageView(ctx, 'Recent changes', 'Recent changes are for members (MOPEX or above). Any member can add you.', { href: '/', label: 'All guides' }), { status: 403 });
   }
   return reply(ctx, changesView(ctx, { list: r.list }));
 }

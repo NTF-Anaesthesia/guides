@@ -23,6 +23,7 @@ const ICON_LOCK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" s
 // "This guide is for ..."
 const LEVEL_FOR = {
   signedin: 'anyone signed in',
+  mopex: 'MOPEX MOs and above',
   resident: 'residents and above',
   senior: 'senior residents and above',
   consultant: 'consultants (AC and above)',
@@ -30,7 +31,8 @@ const LEVEL_FOR = {
 
 const WHO_CAN_ADD = {
   signedin: 'Sign in to read it.',
-  resident: 'Any member (resident or above) or an admin can add you.',
+  mopex: 'Any member (MOPEX or above) or an admin can add you.',
+  resident: 'Any resident, senior resident or consultant member, or an admin, can add you.',
   senior: 'Any senior resident or consultant member, or an admin, can add you.',
   consultant: 'Any consultant member or an admin can add you.',
 };
