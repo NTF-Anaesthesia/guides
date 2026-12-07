@@ -5,6 +5,7 @@
 import { createWiki, parseSection, renderInline, renderMarkdown, MAX_BODY_BYTES } from 'app-wiki';
 import { canEdit, canRead, canSeeHistory, isLocked, isMember, readableLevels } from './levels.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
+import { partHeaders } from 'app-wiki';
 import {
   changesView, conflictView, editView, historyView, homeView, lockedView, messageView, pageView,
   restoreView, revisionView, signInUrl,
@@ -75,10 +76,21 @@ export async function handle(request, env) {
   return new Response(null, { status: res.status, headers: res.headers });
 }
 
+// Page parts: the shell in the browser (public/app.js, app-ui's router with app-wiki's screens) asks for the next
+// screen at /_part<address>, never at the address itself, so a cold load (a shared link, a reload) always gets a whole
+// page. A part is answered by the same route, levels and headers as the page, with only the screen's HTML (README
+// "Screens" in app-wiki): its title in Wiki-Title; after a save or restore an empty answer whose Wiki-Go says where
+// to land (in place of the 303); and 401 with no body where a signed-out reader would be asked to sign in, so the
+// shell loads the address itself, whose page (padlock, sign-in button) the server draws whole.
+export const PART = '/_part';
+
 async function answer(request, env) {
   const url = new URL(request.url);
   const method = request.method === 'HEAD' ? 'GET' : request.method;
+  const part = url.pathname === PART || url.pathname.startsWith(`${PART}/`);
+  if (part) url.pathname = url.pathname.slice(PART.length) || '/';
   const ctx = {
+    part,
     url: url.href,
     origin: url.origin,
     query: url.searchParams,
@@ -97,9 +109,9 @@ async function answer(request, env) {
     pathKnown = true;
     if (r.method === method) { found = r; params = p; ctx.route = r.name; break; }
   }
-  if (!pathKnown) return html(messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
+  if (!pathKnown) return reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
   if (!found) {
-    const res = html(messageView(ctx, 'Not allowed', 'That request is not allowed here.'), { status: 405 });
+    const res = reply(ctx, messageView(ctx, 'Not allowed', 'That request is not allowed here.'), { status: 405 });
     res.headers.set('Allow', allowed(url.pathname));
     return res;
   }
@@ -114,15 +126,33 @@ async function answer(request, env) {
     return await found.handler(ctx, env, params);
   } catch (e) {
     console.error('guides: error', e && e.message);
-    return html(messageView(ctx, 'Error', `Something went wrong. Please try again.${keptNote(ctx)}`, editLink(ctx)), { status: 500, cookies: [ctx.setCookie] });
+    return reply(ctx, messageView(ctx, 'Error', `Something went wrong. Please try again.${keptNote(ctx)}`, editLink(ctx)), { status: 500 });
   }
 }
 
-const reply = (ctx, body, opts = {}) => html(body, { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) });
+function reply(ctx, body, opts = {}) {
+  const o = { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) };
+  if (!ctx.part) return html(body, o);
+  // A part where a signed-out reader is asked to sign in (a locked page, editing, history, Recent changes): nothing
+  // drawn, 401; the shell loads the address whole and the server draws that page.
+  if (!ctx.who && !ctx.idDown && !ctx.idFailed && o.status === 403) return html('', { ...o, status: 401, private: true });
+  const res = html(body, o);
+  for (const [k, v] of Object.entries(partHeaders({ title: ctx.view?.title || '' }))) res.headers.set(k, v);
+  return res;
+}
+
+// After a save or a restore: a 303 to the page, or for a part an empty answer whose Wiki-Go is that address.
+function landAt(ctx, location) {
+  if (!ctx.part) return redirect(location, 303);
+  const res = html('', { cookies: [ctx.setCookie], private: true });
+  const u = new URL(location);
+  res.headers.set('Wiki-Go', u.pathname + u.search + u.hash);
+  return res;
+}
 
 function idDownView(ctx) {
   ctx.idFailed = true; // no Sign in link in the bar: he may well be signed in
-  return html(messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
+  return reply(ctx, messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
 }
 
 // After a refused or failed Save: say that nothing changed and where his text is. After a Restore: only that nothing
@@ -199,7 +229,7 @@ function notAllowed(ctx, meta, text) {
 }
 
 async function page(ctx, env, { slug }) {
-  if (slug === 'home') return redirect(`${ctx.origin}/`, 301);
+  if (slug === 'home') return ctx.part ? home(ctx, env) : redirect(`${ctx.origin}/`, 301);
   const r = await wiki.page(W(ctx, env), slug);
   if (r.kind !== 'ok') return refusal(ctx, r);
   const body = pageView(ctx, { page: r.page, rev: r.rev, renderMarkdown, editable: r.editable, history: r.history, ...noticeOf(ctx) });
@@ -283,8 +313,8 @@ async function save(ctx, env, { slug }) {
       return reply(ctx, editView(ctx, { ...r.form, error: ERR[r.reason] }), { status: 400 });
     case 'preview': return reply(ctx, editView(ctx, { ...r.form, preview: r.html }));
     case 'botBlocked': return notAllowed(ctx, meta, 'Test members cannot save on this site just now (test saves are switched off).');
-    case 'unchanged': return redirect(pageUrl(ctx, meta, `?unchanged=1${hashOf(r.land)}`), 303);
-    case 'saved': return redirect(pageUrl(ctx, meta, `?saved=${r.id}${hashOf(r.land)}`), 303);
+    case 'unchanged': return landAt(ctx, pageUrl(ctx, meta, `?unchanged=1${hashOf(r.land)}`));
+    case 'saved': return landAt(ctx, pageUrl(ctx, meta, `?saved=${r.id}${hashOf(r.land)}`));
     case 'conflict': return reply(ctx, conflictView(ctx, r), { status: 409 });
     default: return refusal(ctx, r);
   }
@@ -317,9 +347,9 @@ async function restore(ctx, env, { slug, rev: id }) {
   switch (r.kind) {
     case 'botBlocked': return notAllowed(ctx, meta, 'Test members cannot restore on this site just now (test saves are switched off).');
     case 'notFound': return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.'), { status: 404 });
-    case 'unchanged': return redirect(pageUrl(ctx, meta, '?unchanged=1'), 303);
+    case 'unchanged': return landAt(ctx, pageUrl(ctx, meta, '?unchanged=1'));
     case 'changed': return reply(ctx, messageView(ctx, 'The page changed', r.race ? 'Someone saved this page just now. Nothing was restored.' : 'Someone saved this page after you opened the restore page. Nothing was restored.', again), { status: 409 });
-    case 'restored': return redirect(pageUrl(ctx, meta, `?restored=${r.id}`), 303);
+    case 'restored': return landAt(ctx, pageUrl(ctx, meta, `?restored=${r.id}`));
     default: return refusal(ctx, r);
   }
 }

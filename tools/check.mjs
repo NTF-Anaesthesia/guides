@@ -1,9 +1,9 @@
-// Repo checks (run by .github/workflows/checks.yml): syntax of every source file, then the unit tests.
+// Repo checks (run by .github/workflows/checks.yml after npm ci): syntax of every source file and the page scripts, then the unit tests.
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
 const run = (args) => execFileSync(process.execPath, args, { stdio: 'inherit' });
-for (const dir of ['src', 'tools']) {
+for (const dir of ['src', 'tools', 'public']) {
   for (const f of readdirSync(dir).filter((n) => /\.m?js$/.test(n))) run(['--check', `${dir}/${f}`]);
 }
 const tests = readdirSync('test').filter((n) => n.endsWith('.test.mjs')).map((n) => `test/${n}`);

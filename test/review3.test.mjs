@@ -243,7 +243,9 @@ test('the read-only box on the conflict screen is named by its heading', async (
 // --- Styles: print, long words, larger text, tap sizes -------------------------------------------------------------------
 
 test('the stylesheet has print rules, wraps long words, follows the reader\'s text size, and 44 px folds', () => {
-  const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
+  // guides' own styles, then the wiki's (app-wiki's screens/wiki.css, linked after them on every page).
+  const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8') +
+    readFileSync(new URL('../node_modules/app-wiki/screens/wiki.css', import.meta.url), 'utf8');
   const print = css.slice(css.indexOf('@media print'));
   assert.ok(css.includes('@media print'));
   for (const sel of ['.guide-pencil', '.guide-toc', '.guide-actions', '.guide-toolbar']) assert.ok(print.includes(sel), sel);
