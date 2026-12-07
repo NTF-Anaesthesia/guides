@@ -43,6 +43,7 @@ never fetches a page's own address, so a reload or a shared link always gets a w
 | `GET /<slug>/history`, `GET /<slug>/rev/<id>` | History (`?before=<id>` for older ones) and one version with its diff. |
 | `GET`, `POST /<slug>/rev/<id>/restore` | Restore an older version (asks once; makes a new version). |
 | `GET /changes` | Recent changes, for members. |
+| `GET /settings` | Settings: Install this app, Version, Check for updates, About (app core's settings screen). No page text. |
 
 A link-preview fetcher (WhatsApp, Telegram and the like) with no session cookie gets a locked guide's padlock page
 with status 200 instead of 403, so the chat shows a card; the body is the same padlock (no page text), still
@@ -51,11 +52,12 @@ with status 200 instead of 403, so the chat shows a card; the body is the same p
 ## Deploy
 
 - Normal route: merge to `main`. `.github/workflows/deploy.yml` installs app-wiki (`tools/install.mjs`, with the read-only
-  deploy key in the secret `APP_WIKI_DEPLOY_KEY`), runs the unit tests (`node tools/check.mjs`) and deploys only if
-  they pass. No other branch deploys.
+  deploy key in the secret `APP_WIKI_DEPLOY_KEY`), runs the unit tests (`node tools/check.mjs`), stamps `public/sw.js` with the deploy's version
+  (`tools/stamp-versions.mjs`, so open tabs learn of it) and deploys only if they pass. No other branch deploys.
 - New table or column: apply the migration first (`npx wrangler d1 migrations apply guides --remote`).
 - By hand, for an urgent fix or rollback when GitHub is slow or red: from a checkout of the version you want, with a
-  Cloudflare token for the account and read access to app-wiki, run `npm run install-deps` then `npx wrangler@4 deploy`. To go back to an earlier upload without a checkout:
+  Cloudflare token for the account and read access to app-wiki, run `npm run install-deps`, `node tools/stamp-versions.mjs`, then `npx wrangler@4 deploy` (then
+  `git checkout public/sw.js`). To go back to an earlier upload without a checkout:
   `npx wrangler@4 versions list`, then `npx wrangler@4 rollback <version-id>`. Push the same code to `main`
   afterwards, or the next merge deploys over it.
 - After any deploy: `TEST_DOOR_SECRET=... node tools/live-check.mjs`, and read the Deploy run's log for

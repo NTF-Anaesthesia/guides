@@ -41,7 +41,10 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
 - New table or column: a new file in `migrations/`, applied with `npx wrangler d1 migrations apply guides --remote`
   **before** merging (the deploy workflow does not apply migrations).
 - Browser tests (on a maintainer's machine, never a GitHub job): `npm run e2e` (`e2e/`; `PW_CHROMIUM` for a local
-  Chromium). Back, scroll, Forward, saves, locked pages and Sign out, with zero CSP errors.
+  Chromium). Back, scroll, Forward, saves, locked pages, Sign out, drafts, Settings and the update prompt, the iPhone
+  edge swipe, with zero CSP errors on every screen.
+- A change to what is read from the database: `node tools/d1-copy-check.mjs` against an export of the live D1 kept
+  outside the repo (NOTES.md).
 - Push branches inside this repo, not from a fork: forks get no secrets, so their checks cannot install app-wiki.
 - After a deploy: `TEST_DOOR_SECRET=... node tools/live-check.mjs` (ntf-id's test-door bots at every level) and read
   the Deploy run's log for `Uploaded guides`, not just the green tick.

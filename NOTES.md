@@ -3,8 +3,8 @@
 Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotchas, why something is the way it is) go here.
 
 - Installable web apps stay installable but are never prompted (see `AGENTS.md`). The prompt is cancelled in
-  `public/app.js`, not inline, because the Content-Security-Policy allows no inline script. `public/sw.js` caches
-  nothing, so locked pages are never stored on a device.
+  `public/app.js`, not inline, because the Content-Security-Policy allows no inline script (the event is kept for
+  Settings' "Install this app" row). `public/sw.js` caches nothing, so locked pages are never stored on a device.
 - app-wiki (the wiki's code, private) installs with `node tools/install.mjs` (`npm ci` with npm's preparing of git packages off, since app-wiki's dev packages are private: see the file) over SSH: GitHub Actions uses a read-only deploy key on
   `flamingbeing/app-wiki` whose private half is the secret `APP_WIKI_DEPLOY_KEY` here (made 7 Dec 2026; to rotate:
   ask the owner). Locally, any GitHub login with read access works
@@ -14,6 +14,25 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   history step that keeps each screen's scroll; the screens under a save are drawn again when Back reaches them.
   Sign in and Sign out are whole page loads (another site), so after Sign out nothing drawn for the member stays in
   memory, and every entry Back reaches is drawn again by the server.
+- Settings and the update prompt (7 Dec 2026, B2): `/settings` is a route of its own (the gear in the bar), drawn by
+  the server as a frame and filled by app-ui's `settings-screen.js` with only its About group (Install, Version, Check
+  for updates, About). Updates are app core's `update/register.js`: `public/sw.js` carries a `VERSION` that the deploy
+  stamps (`tools/stamp-versions.mjs`, `guides-<commit date>-<sha8>`; `guides-dev` unstamped) and answers it to
+  `{type: 'update:version'}`; a new worker takes over at once and the page reloads by itself only when `canReload` in
+  `public/app.js` says nothing would be lost (no Save on its way, no box with unsaved text), else at the next field
+  left. sw.js has no fetch handler still.
+- After a refused save (409, a conflict) the shell marks the screens under it stale (`router.invalidate()` in
+  `onDraw`), so Back shows the newer text; this belongs in app-wiki at its next release.
+- Browser tests (`e2e/`, on a maintainer's machine, never a GitHub job): `shell.spec` (Back, scroll, saves,
+  parts), `app.spec` (Settings, the update prompt, the iPhone edge swipe, Preview and conflicts in place, zero CSP
+  violations on every screen), `drafts.spec` (the drafts rules above, moved from the old page-script tests).
+  `e2e/helpers.mjs` holds an auto fixture that fails a test on any CSP violation or page error. The fake sign-in site
+  is another origin (`127.0.0.1` while the app is `localhost`), as id.anantf.com is. Chromium's own touch back
+  gesture also goes back, so the swipe test checks the app's swipe by its look halfway (the guide moved by the finger).
+  Each Back, scroll and update test was shown to fail on the code before the shell, and on one-line breakages (PR #10).
+- Before a deploy that changes what is read from the database: `node tools/d1-copy-check.mjs <export.sql>` against a
+  copy of the live D1 (exported outside the repo, deleted after): schema against the migrations, and every screen for
+  every reader with no text of a page he may not read.
 - Tests: `node tools/check.mjs`. Page text in tests is invented marker text; the level matrix checks that no marker
   reaches a viewer below its page's level and that none is in `public/`, `src/`, `migrations/` or `tools/`.
 - Card summaries on the home page are shown to everyone, even for locked pages: never put guide text in a summary.

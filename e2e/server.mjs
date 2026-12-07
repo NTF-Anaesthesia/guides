@@ -27,7 +27,10 @@ const LONG = ['Made-up opening line.', ...Array.from({ length: 12 }, (_, i) =>
 const SHORT = '## First\n\nOld first text.\n\n## Second\n\nOld second text.';
 
 let env;
+// The service worker's version as served (the update tests stand in for a deploy by changing it): null = the file's own.
+let swVersion = null;
 function seed() {
+  swVersion = null;
   const DB = fakeD1();
   const raw = DB.raw;
   const set = (slug, body) => {
@@ -42,7 +45,8 @@ function seed() {
   set('home', 'Made-up welcome line.');
   env = {
     DB,
-    ID_ORIGIN: `http://localhost:${PORT}/~id`,
+    // The sign-in site on another origin, as id.anantf.com is (its /signin and /signout below, by the Host asked for).
+    ID_ORIGIN: `http://127.0.0.1:${PORT}`,
     BOT_WRITES: 'on',
     ID: {
       async sessionAndCookie(cookie) {
@@ -74,7 +78,8 @@ function asset(res, p) {
   const f = path.join(ROOT, 'public', p);
   if (!existsSync(f) || !statSync(f).isFile() || p === '/_headers') return false;
   res.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', ...assetHeaders(p) });
-  res.end(readFileSync(f));
+  const file = readFileSync(f);
+  res.end(p === '/sw.js' && swVersion ? file.toString('utf8').replace(/const VERSION = '[^']*';/, `const VERSION = '${swVersion}';`) : file);
   return true;
 }
 
@@ -99,7 +104,15 @@ http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     const p = url.pathname;
+    // The fake sign-in site's own addresses (http://127.0.0.1:<port>, ID_ORIGIN): into the cookie-setting steps on
+    // this site's origin, as the real ntf-id sets the session cookie for the whole domain.
+    if (/^127\.0\.0\.1(:|$)/.test(req.headers.host || '') && (p === '/signin' || p === '/signout')) {
+      res.writeHead(303, { Location: `http://localhost:${PORT}/~id${p}${url.search}`, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     if (p === '/~reset') { seed(); res.writeHead(200); return res.end('ok'); }
+    // A deploy, as the page's service worker sees it: sw.js now carries this version (tools/stamp-versions.mjs's form).
+    if (p === '/~deploy') { swVersion = url.searchParams.get('v'); res.writeHead(200); return res.end('ok'); }
     // The fake sign-in site (ntf-id): pick a made-up member, or sign out; both go back to "return".
     if (p === '/~id/signin') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

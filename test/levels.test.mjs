@@ -20,6 +20,7 @@ function samplePaths(env) {
   return {
     home: ['/'],
     changes: ['/changes'],
+    settings: ['/settings'],
     page: [...slugs.map((s) => `/${s}`), '/no-such-page'],
     edit: [...slugs.map((s) => `/${s}/edit`), ...slugs.map((s) => `/${s}/edit?section=1`), '/no-such-page/edit'],
     save: [...slugs.map((s) => `/${s}/edit`)],

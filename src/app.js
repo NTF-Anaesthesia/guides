@@ -8,7 +8,7 @@ import { gzipped, hasSessionCookie, html, redirect } from './http.js';
 import { partHeaders } from 'app-wiki';
 import {
   changesView, conflictView, editView, historyView, homeView, lockedView, messageView, pageView,
-  restoreView, revisionView, signInUrl,
+  restoreView, revisionView, settingsView, signInUrl,
 } from './views.js';
 
 export { MAX_BODY_BYTES };
@@ -17,11 +17,11 @@ export { MAX_BODY_BYTES };
 const wiki = createWiki({ space: 'guides', canRead, canEdit, canSeeHistory, canSeeChanges: isMember, readableLevels });
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const RESERVED = new Set(['changes']);
+const RESERVED = new Set(['changes', 'settings']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
 // Routes that may still be answered, as to a signed-out reader, when the sign-in check fails: open pages only.
-const READ_WITHOUT_ID = new Set(['home', 'page']);
+const READ_WITHOUT_ID = new Set(['home', 'page', 'settings']);
 
 const slugOf = (s) => (SLUG.test(s) && !RESERVED.has(s) ? s : null);
 const pagePath = (re) => (p) => {
@@ -35,6 +35,7 @@ const pagePath = (re) => (p) => {
 export const ROUTES = [
   { name: 'home', method: 'GET', match: (p) => (p === '/' ? {} : null), handler: home },
   { name: 'changes', method: 'GET', match: (p) => (p === '/changes' ? {} : null), handler: changes },
+  { name: 'settings', method: 'GET', match: (p) => (p === '/settings' ? {} : null), handler: settings },
   { name: 'page', method: 'GET', match: pagePath(/^\/([^/]+)$/), handler: page },
   { name: 'edit', method: 'GET', match: pagePath(/^\/([^/]+)\/edit$/), handler: edit },
   { name: 'save', method: 'POST', match: pagePath(/^\/([^/]+)\/edit$/), handler: save },
@@ -363,4 +364,10 @@ async function changes(ctx, env) {
     return reply(ctx, messageView(ctx, 'Recent changes', 'Recent changes are for members (resident or above). Any member can add you.', { href: '/', label: 'All guides' }), { status: 403 });
   }
   return reply(ctx, changesView(ctx, { list: r.list }));
+}
+
+// Settings: app core's settings screen (Install this app, the version, Check for updates), filled in by the shell
+// (public/app.js). The server draws only its frame, the same for everyone; it holds nothing about any page.
+async function settings(ctx) {
+  return reply(ctx, settingsView(ctx), { private: !!ctx.who });
 }

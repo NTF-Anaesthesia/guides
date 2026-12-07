@@ -27,6 +27,27 @@
    screen or a title, which nobody tabbed to. */
 .ui-screen:focus, .ui-screen [tabindex="-1"]:focus { outline: none; }
 
+/* The bar's Settings link: an icon the size of a tap. */
+.guide-bar-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+.guide-bar-icon svg { display: block; }
+/* Stopgap until the NTF kit fixes .app-back (ntf-design): as a flex box its chevron shrank away under a long label and
+   the label was cut with no ellipsis. A block line keeps both: the chevron, then the label ending in "...". */
+#bar-back { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 44px; }
+#bar-back::before { display: inline-block; vertical-align: middle; position: relative; top: -1px; }
+/* Settings: app core's settings screen (ui/gestures/list.css, settings.css) reads the core's tokens; here they come from
+   the NTF kit, so its rows wear the kit's colours, corners and spacing. */
+.guide-settings {
+  --pad: var(--app-gutter, 16px); --gap: 8px; --gap-in: 10px; --list-inset: 0px; --row: 52px; --row-weight: 400;
+  --tap: 44px; --border: 1px; --card-r: var(--app-r-lg, 14px); --radius: var(--app-r-sm, 10px);
+  --surface: var(--app-surface); --bg: var(--app-ground); --line: var(--app-line); --list-sep: var(--app-line);
+  --list-edge: transparent; --list-shadow: none; --muted: var(--app-muted); --accent: var(--app-wine); --link: var(--app-wine);
+  margin-top: var(--app-s4, 16px);
+}
+.guide-settings .ui-row button { font: inherit; color: var(--app-wine); background: none; border: 0; padding: 10px 0 10px 12px;
+  min-height: 44px; cursor: pointer; }
+.guide-settings .ui-setting-value { color: var(--app-muted); }
+.guide-settings [hidden] { display: none !important; }
+
 @media print {
-  .guide-foot { display: none !important; }
+  .guide-foot, .guide-bar-icon { display: none !important; }
 }

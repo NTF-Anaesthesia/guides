@@ -17,7 +17,7 @@ function paths(env) {
   const revs = revisionsOf(env);
   const rev = (suffix) => slugs.flatMap((s) => (revs[s] || []).map((id) => `/${s}/rev/${id}${suffix}`));
   return [
-    '/', '/changes', '/no-such-page', '/home', '/a/b/c/d',
+    '/', '/changes', '/settings', '/no-such-page', '/home', '/a/b/c/d',
     ...slugs.flatMap((s) => [`/${s}`, `/${s}/edit`, `/${s}/edit?section=1`, `/${s}/history`]),
     ...rev(''), ...rev('/restore'),
   ];
@@ -148,6 +148,7 @@ test('the pinned core addresses agree: page head, page script, CSP and package.j
   const script = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.ok(script.includes(`'${CORE_UI}ui/router.js'`), 'public/app.js imports the pinned router');
   assert.ok(script.includes(`'${CORE_WIKI}screens/index.js'`), 'public/app.js imports the pinned wiki screens');
+  assert.ok(script.includes(`const CORE_UI = '${CORE_UI}';`), 'public/app.js loads Settings and updates from the pinned core');
   const wikiVersion = JSON.parse(readFileSync(new URL('../node_modules/app-wiki/package.json', import.meta.url), 'utf8')).version;
   assert.equal(CORE_WIKI, `https://core.anawj.com/wiki/${wikiVersion}/`, 'the wiki screens match the installed app-wiki');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

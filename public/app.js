@@ -2,15 +2,18 @@
 // Back, Forward and each screen's scroll; app-wiki's screens fetch each next screen as a part the Worker draws
 // (/_part<address>; Markdown is drawn on the server only, never here) and keep unsaved text, as this script used to.
 // The page the server drew is the first screen (adopted), so a page works whole before this runs and without it.
+// Settings and the update prompt are app core's too (its settings screen and update/register.js), loaded on first use.
 // Installable, never prompted. Imported by full address: an inline import map is an inline script, which the CSP
-// refuses. test/shell.test.mjs keeps these two addresses in step with src/http.js and package.json.
+// refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.149/ui/router.js';
 import { wikiScreens } from 'https://core.anawj.com/wiki/0.1.0/screens/index.js';
 
-addEventListener('beforeinstallprompt', (e) => e.preventDefault());
+const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.149/';
+
+// The browser's install prompt is never shown unasked; it is kept for core's "Install this app" row in Settings.
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); /** @type {any} */ (globalThis).coreInstallPrompt = e; });
+addEventListener('appinstalled', () => { /** @type {any} */ (globalThis).coreInstallPrompt = null; });
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS press states
-// The service worker caches nothing (locked pages must never be stored on a device); it is there to install the app.
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 const host = /** @type {HTMLElement} */ (document.getElementById('main'));
 const backLink = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-back'));
@@ -19,7 +22,7 @@ const HOME_LEAD = { href: 'https://anantf.com/', label: 'anantf.com' };
 // The server named Back for the first screen (its parent's title); later screens name it after the screen underneath.
 const first = { screen: host.querySelector('.ui-screen'), href: backLink?.getAttribute('href') || '', label: backLink?.textContent || '' };
 /** Back's words for an address with no screen drawn for it yet @param {string} to */
-const labelFor = (to) => (to === '/' ? 'Guides' : /\/history(\?|$)/.test(to) ? 'History' : /\/rev\/\d+$/.test(to) ? 'Version' : 'Back');
+const labelFor = (to) => (to === '/' ? 'Guides' : to === '/settings' ? 'Settings' : /\/history(\?|$)/.test(to) ? 'History' : /\/rev\/\d+$/.test(to) ? 'Version' : 'Back');
 
 // The query words a return address keeps (as src/views.js backUrl): only section and before, only as numbers.
 const BACK_KEYS = { section: /^(0|[1-9][0-9]{0,4})$/, before: /^[1-9][0-9]{0,9}$/ };
@@ -73,9 +76,97 @@ function bar() {
   }
 }
 
-const wiki = wikiScreens({ prefix: 'guides', onDraw: () => bar() });
+// ---- Settings: app core's settings screen. Guides keeps no options of its own, so it is core's About group: Install
+// this app (until installed), the version, Check for updates and the About sheet. The frame is the server's
+// (src/views.js SETTINGS_BODY: a cold load or a reload draws it whole); a Settings screen opened in the page draws the
+// same frame here.
+const SETTINGS_BODY = '<h1 class="app-large-title">Settings</h1><div class="guide-settings" data-guide-settings></div>';
+const NO_OPTIONS = {
+  get: () => undefined, set: async () => {}, watch: () => () => {}, activeProfile: () => null, profile: async () => {},
+  isCustom: () => false, profiles: () => [], exportFile: () => '{}', importFile: async () => ({ changed: [], dropped: [] }), addable: () => null,
+};
+/** Puts core's settings screen in the frame @param {HTMLElement} screen @param {AbortSignal} [signal] */
+async function mountSettings(screen, signal) {
+  const box = /** @type {HTMLElement | null} */ (screen.querySelector('[data-guide-settings]'));
+  if (!box || box.dataset.mounted) return;
+  box.dataset.mounted = '1';
+  try {
+    const { settingsScreen } = await import(`${CORE_UI}ui/settings-screen.js`);
+    if (signal?.aborted || !box.isConnected) return;
+    const stop = settingsScreen(box, {
+      settings: NO_OPTIONS, file: false, sections: [],
+      about: { name: 'NTF guides', update: updateApi },
+      labels: { installSub: 'Opens from your home screen like an app', checkButton: 'Check' },
+    });
+    signal?.addEventListener('abort', stop, { once: true }); // the screen was dropped or drawn again
+  } catch {
+    delete box.dataset.mounted;
+    box.innerHTML = '<p class="app-text">Settings could not load. Check the connection, then try again.</p>';
+  }
+}
+const settingsRoute = {
+  path: '/settings',
+  parent: () => '/',
+  /** @param {HTMLElement} screen @param {any} _m @param {{ signal: AbortSignal }} ctx */
+  render: (screen, _m, ctx) => {
+    screen.innerHTML = SETTINGS_BODY;
+    screen.dataset.title = 'Settings';
+    return mountSettings(screen, ctx?.signal);
+  },
+};
+
+// ---- Updates: app core's update/register.js over public/sw.js, which caches nothing (locked pages are never stored on
+// a device) and only carries the version (tools/stamp-versions.mjs, at each deploy). A new version takes over at once;
+// the page reloads by itself only when that loses nothing: no Save on its way, no unsaved text in the box showing.
+// It is checked for when the tab comes back to the front, on coming back online, and every few hours.
+/** @type {any} */
+let updates = null;
+function canReload() {
+  const cur = router.current();
+  if (!cur) return true;
+  const form = /** @type {HTMLFormElement | null} */ (cur.screen.querySelector('form.guide-edit'));
+  if (form?.dataset.sent) return false;
+  return ![...cur.screen.querySelectorAll('textarea, input:not([type=hidden])')]
+    .some((el) => /** @type {HTMLInputElement} */ (el).value !== /** @type {HTMLInputElement} */ (el).defaultValue);
+}
+const updateApi = {
+  versionLabel: async () => (updates ? updates.versionLabel() : ''),
+  /** -> true when a new version installed (it takes over; the page reloads once that loses nothing) */
+  async checkNow() {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (!reg) return false;
+    await reg.update();
+    const w = reg.installing || reg.waiting;
+    if (!w) return false;
+    return new Promise((resolve) => {
+      const done = () => { if (w.state === 'activated' || w.state === 'redundant') { w.removeEventListener('statechange', done); resolve(w.state === 'activated'); } };
+      w.addEventListener('statechange', done);
+      done();
+      setTimeout(() => resolve(false), 15000);
+    });
+  },
+  retryUpdate: () => updates?.retryUpdate(),
+};
+async function startUpdates() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    updates = await import(`${CORE_UI}update/register.js`);
+    await updates.register({ app: 'guides', sw: '/sw.js', canReload });
+  } catch { /* offline or blocked: the page works without it */ }
+}
+
+// A screen drawn with 409 (a conflict on Save, "The page changed" on Restore) means the page was saved by someone else
+// meanwhile: the screens kept under it are drawn again when Back reaches them, so Back never shows the older text.
+// (app-wiki 0.1.0 marks them only after its own save; to move into app-wiki's screens at its next release.)
+const wiki = wikiScreens({
+  prefix: 'guides',
+  onDraw: (_screen, info) => {
+    if (info?.status === 409) router.invalidate();
+    bar();
+  },
+});
 const router = createRouter({
-  host, routes: wiki.routes, mode: 'path', base: '/', adopt: true, fallback: '/',
+  host, routes: [settingsRoute, ...wiki.routes], mode: 'path', base: '/', adopt: true, fallback: '/',
   onShow: () => bar(),
 });
 
@@ -90,3 +181,11 @@ backLink?.addEventListener('click', (e) => {
 router.start();
 wiki.start(router);
 bar();
+// A cold load or reload of /settings: the server drew the frame, the router adopted it; fill it.
+{
+  const cur = router.current();
+  if (cur && cur.route === settingsRoute) void mountSettings(cur.screen);
+}
+// The owed reload waits while something would be lost; leaving a field or sending a form may end that.
+document.addEventListener('focusout', () => setTimeout(() => updateApi.retryUpdate(), 0));
+void startUpdates();

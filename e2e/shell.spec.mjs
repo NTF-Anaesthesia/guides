@@ -1,35 +1,7 @@
 // The guides shell in a browser: app-ui's router with app-wiki's screens over the guides Worker (e2e/server.mjs).
 // Back/scroll tests tap the bar's Back in place and open links with el.click(): Playwright's click scrolls its target
 // into view first, which would hide a lost scroll.
-import { test, expect } from '@playwright/test';
-
-const PROBLEMS = [];
-test.beforeEach(async ({ page, request }) => {
-  page.setDefaultTimeout(10_000);
-  await request.get('/~reset');
-  PROBLEMS.length = 0;
-  page.on('console', (m) => { if (m.type() === 'error' && /Content Security Policy|Refused to/i.test(m.text())) PROBLEMS.push(m.text()); });
-  page.on('pageerror', (e) => PROBLEMS.push(`pageerror: ${e.message}`));
-});
-test.afterEach(() => { expect(PROBLEMS, 'no CSP violations or page errors').toEqual([]); });
-
-// Signed in through the fake sign-in site, which sets the session cookie as ntf-id would.
-const signIn = (page, who = 'consultant') => page.request.get(`/~id/in?as=${who}&return=/`, { maxRedirects: 0 });
-const top = (page) => page.locator('#main > .ui-screen.is-top');
-const screens = (page) => page.locator('#main > .ui-screen');
-// a link tapped where it is (no scroll first)
-const tap = (page, sel) => page.evaluate((s) => document.querySelector(`#main > .ui-screen.is-top ${s}`).click(), sel);
-const barBack = (page) => page.evaluate(() => document.getElementById('bar-back').click());
-const scrollTo = async (page, y) => {
-  await page.evaluate((v) => window.scrollTo(0, v), y);
-  await page.waitForTimeout(300); // the router keeps the scroll a little after it stops
-};
-const scrollY = (page) => page.evaluate(() => Math.round(window.scrollY));
-// the push or pop slide is over (app-ui rc.149 loses the screen if Forward comes mid-slide: reported for app-ui)
-const settled = (page) => expect(page.locator('#main > .ui-screen.is-leaving, #main > .ui-screen.is-entering, #main > .ui-screen.is-under')).toHaveCount(0);
-// a mark on the window: still there = no page load happened in between
-const mark = (page) => page.evaluate(() => { window.__same = 'yes'; });
-const same = (page) => page.evaluate(() => window.__same === 'yes');
+import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same } from './helpers.mjs';
 
 test('the shell starts on the server-drawn page and opens the next guide as a screen, no page load', async ({ page }) => {
   await page.goto('/');

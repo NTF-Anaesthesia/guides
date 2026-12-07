@@ -7,6 +7,15 @@ import { createViews } from 'app-wiki';
 
 const V = createViews({ changesSub: 'The latest 50 saves on the guides you can read.' });
 
+// Lucide "settings" (ISC licence; the same drawing as app-ui's icons/lucide.js), in the bar; the link's name is "Settings".
+const ICON_SETTINGS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0' +
+  'l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-' +
+  '.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a' +
+  '2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.7' +
+  '3l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.' +
+  '73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
+
 const ICON_LOCK = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/>' +
   '<path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
@@ -96,8 +105,9 @@ function bar(ctx, { back = false, backHref = '/', backLabel = 'Guides' } = {}) {
     : ctx.who
       ? `<a class="app-bar-btn" href="${esc(signOutUrl(ctx))}" id="bar-account">Sign out</a>`
       : `<a class="app-bar-btn" href="${esc(signInUrl(ctx))}" id="bar-account">Sign in</a>`;
+  const gear = `<a class="app-bar-btn guide-bar-icon" href="/settings" id="bar-settings" aria-label="Settings" title="Settings">${ICON_SETTINGS}</a>`;
   return `<header class="app-bar app-bar--static"><div class="app-bar-row"><div class="app-bar-lead">${lead}</div>` +
-    `<div class="app-bar-title"></div><div class="app-bar-trail">${trail}</div></div></header>`;
+    `<div class="app-bar-title"></div><div class="app-bar-trail">${gear}${trail}</div></div></header>`;
 }
 
 // The title in the browser's tab and a link preview ("Guides" on its own is the home page).
@@ -123,9 +133,10 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="${CORE_UI}ui/gestures/screens.css">
-<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=8">
+<link rel="stylesheet" href="${CORE_UI}ui/gestures/list.css"><link rel="stylesheet" href="${CORE_UI}ui/gestures/settings.css">
+<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=10">
 <link rel="modulepreload" href="${CORE_UI}ui/router.js"><link rel="modulepreload" href="${CORE_WIKI}screens/index.js">
-<script type="module" src="/app.js?v=9"></script>
+<script type="module" src="/app.js?v=10"></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="${esc(title)}">${body}</section></main></body></html>`;
 }
@@ -228,6 +239,14 @@ export function messageView(ctx, title, text, link = null) {
     back: true,
     body: `<h1 class="app-large-title">${esc(title)}</h1><p class="app-text">${esc(text)}</p>${more}`,
   });
+}
+
+// Settings: the frame the shell fills with app core's settings screen (public/app.js draws the same frame for a
+// Settings screen it opens itself). Without the script: a line saying so.
+export const SETTINGS_BODY = '<h1 class="app-large-title">Settings</h1><div class="guide-settings" data-guide-settings></div>' +
+  '<noscript><p class="app-text">Settings need JavaScript.</p></noscript>';
+export function settingsView(ctx) {
+  return layout(ctx, { title: 'Settings', back: true, body: SETTINGS_BODY });
 }
 
 // --- The wiki's screens, from app-wiki ---------------------------------------------------------------------------
