@@ -44,12 +44,12 @@ test('every route in the route table is in the matrix', () => {
   for (const r of ROUTES) assert.ok(samplePaths(env)[r.name].length > 0, r.name);
 });
 
-test('the seeded pages: six, three locked at the three levels', () => {
+test('the seeded pages: seven, four locked at the three levels', () => {
   const env = testEnv();
   const levels = Object.fromEntries(pagesOf(env).map((p) => [p.slug, p.read_level]));
   assert.deepEqual(levels, {
     home: 'open', 'leave-and-call': 'open', 'baby-mo': 'open',
-    resident: 'resident', 'senior-resident': 'senior', ac: 'consultant',
+    'new-mo': 'resident', resident: 'resident', 'senior-resident': 'senior', ac: 'consultant',
   });
 });
 

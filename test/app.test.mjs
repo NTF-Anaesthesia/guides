@@ -6,15 +6,15 @@ import { fakeId, req, testEnv } from './helpers.mjs';
 
 const cards = (body) => [...body.matchAll(/<li class="app-card guide-card[^"]*">/g)].length;
 
-test('home: five cards, three with a padlock and Sign in with Google when signed out', async () => {
+test('home: six cards, four with a padlock and Sign in with Google when signed out', async () => {
   const env = testEnv();
   const res = await handle(req('/'), env);
   assert.equal(res.status, 200);
   const body = await res.text();
-  assert.equal(cards(body), 5);
-  assert.equal((body.match(/is-locked/g) || []).length, 3);
-  assert.equal((body.match(/Sign in with Google/g) || []).length, 3);
-  for (const t of ['Leave and call requests', 'Baby MO', 'Resident guide', 'Senior resident guide', 'AC guide']) assert.ok(body.includes(t), t);
+  assert.equal(cards(body), 6);
+  assert.equal((body.match(/is-locked/g) || []).length, 4);
+  assert.equal((body.match(/Sign in with Google/g) || []).length, 4);
+  for (const t of ['Leave and call requests', 'Baby MO', 'New MO guide', 'Junior guide', 'Senior resident guide', 'AC guide']) assert.ok(body.includes(t), t);
   assert.ok(body.includes('href="https://mo.anantf.com/guide/"'));
   assert.ok(body.includes('href="https://mo.anantf.com/test/"'));
   assert.ok(body.includes('https://id.anantf.com/signin?return=https%3A%2F%2Fguides.anantf.com%2F'));
@@ -31,11 +31,11 @@ test('home: a senior resident sees who can add them to the AC guide only', async
   assert.ok(body.includes('id.anantf.com/signout?return='));
 });
 
-test('home: signed in but not added sees all three locked with who can add them', async () => {
+test('home: signed in but not added sees all four locked with who can add them', async () => {
   const env = testEnv();
   const body = await (await handle(req('/', { identity: 'none' }), env)).text();
   assert.ok(body.includes(', not a member yet.'));
-  assert.equal((body.match(/is-locked/g) || []).length, 3);
+  assert.equal((body.match(/is-locked/g) || []).length, 4);
   assert.ok(body.includes('Any member (resident or above) or an admin can add you.'));
 });
 
