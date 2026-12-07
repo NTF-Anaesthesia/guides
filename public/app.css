@@ -23,6 +23,9 @@
 /* The shell: each screen is app-ui's .ui-screen (router.js); while one slides over another it needs the page's own
    ground under it (screens.css reads --bg, which the NTF kit does not set). */
 .ui-screen { background: var(--app-ground); }
+/* The router moves focus into a new screen for screen readers (the screen or its heading); no ring around a whole
+   screen or a title, which nobody tabbed to. */
+.ui-screen:focus, .ui-screen [tabindex="-1"]:focus { outline: none; }
 
 @media print {
   .guide-foot { display: none !important; }

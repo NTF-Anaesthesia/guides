@@ -110,6 +110,7 @@ test('Save lands on the guide with the new text, in the same document', async ({
   await mark(page);
   await tap(page, 'a[href^="/baby-mo/edit"]');
   await expect(top(page).locator('textarea')).toBeVisible();
+  await expect(page.locator('#bar-back'), 'Back is named after the guide underneath').toHaveText('Baby MO');
   await top(page).locator('textarea').fill('## First\n\nNew made-up text.');
   await top(page).locator('button[value="save"]').click();
   await expect(top(page)).toContainText('Saved.');

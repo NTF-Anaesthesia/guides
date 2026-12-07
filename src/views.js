@@ -123,9 +123,9 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="${CORE_UI}ui/gestures/screens.css">
-<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=7">
+<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=8">
 <link rel="modulepreload" href="${CORE_UI}ui/router.js"><link rel="modulepreload" href="${CORE_WIKI}screens/index.js">
-<script type="module" src="/app.js?v=8"></script>
+<script type="module" src="/app.js?v=9"></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="${esc(title)}">${body}</section></main></body></html>`;
 }

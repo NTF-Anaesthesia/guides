@@ -34,6 +34,10 @@ function backUrl(url) {
   return u.href;
 }
 
+// Which address each screen shows (the router marks a screen with its route's pattern, not its address).
+/** @type {WeakMap<Element, string>} */
+const urls = new WeakMap();
+
 const fullTitle = (/** @type {string} */ t) => (t === 'Guides' ? 'NTF guides' : `${t} · NTF guides`);
 
 // The bar follows the screen showing: its title in the tab, Back named after the screen it goes to (the home page
@@ -41,6 +45,7 @@ const fullTitle = (/** @type {string} */ t) => (t === 'Guides' ? 'NTF guides' : 
 function bar() {
   const cur = router.current();
   if (!cur) return;
+  urls.set(cur.screen, cur.url);
   const title = cur.screen.dataset.title || '';
   if (title) document.title = fullTitle(title);
   if (backLink) {
@@ -50,7 +55,7 @@ function bar() {
       backLink.textContent = HOME_LEAD.label;
       delete backLink.dataset.back;
     } else {
-      const under = router.screens().find((el) => el !== cur.screen && el.dataset.route === to);
+      const under = router.screens().find((el) => el !== cur.screen && urls.get(el) === to);
       backLink.href = to;
       backLink.textContent = under?.dataset.title
         || (cur.screen === first.screen && to === first.href && first.label ? first.label : labelFor(to));
