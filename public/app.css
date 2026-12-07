@@ -23,10 +23,6 @@
 /* The shell: each screen is app-ui's .ui-screen (router.js); while one slides over another it needs the page's own
    ground under it (screens.css reads --bg, which the NTF kit does not set). */
 .ui-screen { background: var(--app-ground); }
-/* A short screen sliding away (Back from a short guide) reaches the foot of the window, so the page under it never
-   shows below it mid-slide. app-ui fills the window for a screen sliding in or still loading since rc.152
-   (screens.css's .is-entering, .is-busy), not yet for one sliding away. */
-.ui-screen.is-leaving { min-height: 100vh; min-height: 100dvh; }
 /* The router moves focus into a new screen for screen readers (the screen or its heading); no ring around a whole
    screen or a title, which nobody tabbed to. */
 .ui-screen:focus, .ui-screen [tabindex="-1"]:focus { outline: none; }
