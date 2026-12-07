@@ -199,3 +199,25 @@ test('markers never appear in a static file or the source', () => {
     assert.ok(!/ZQX[A-Z]+MARK\d/.test(text), `marker pattern in ${f}`);
   }
 });
+
+// A restore brings back old text, so it needs the history right too, not only the edit right. On a page for anyone
+// signed in, a signed-in reader below resident level may edit but not see the history: his restore is refused and the
+// page stays as it was (the restore route before 30f69c4 let it through: this test fails there). A resident
+// still restores.
+test('restore needs the history right: level none may edit a signed-in page but not restore an old version', async () => {
+  const env = testEnv();
+  const markers = plantMarkers(env);
+  const [old, now] = revisionsOf(env)['any-member'];
+  const target = pagesOf(env).find((p) => p.slug === 'any-member');
+  assert.ok(canEdit(PEOPLE.none, target) && !canSeeHistory(PEOPLE.none, target), 'the case: may edit, may not see history');
+  const restore = (identity) => handle(req(`/any-member/rev/${old}/restore`, { identity, method: 'POST', form: { base_rev: String(now) } }), env);
+  const ask = await handle(req(`/any-member/rev/${old}/restore`, { identity: 'none' }), env);
+  assert.equal(ask.status, 403, 'the confirm screen is refused');
+  const res = await restore('none');
+  assert.equal(res.status, 403, 'the restore is refused');
+  assert.ok(!(await res.text()).includes(`OLD text ${markers['any-member']}`), 'no old text in the answer');
+  assert.deepEqual(revisionsOf(env)['any-member'], [old, now], 'no new revision');
+  const ok = await restore('resident');
+  assert.equal(ok.status, 303, 'a resident restores');
+  assert.equal(revisionsOf(env)['any-member'].length, 3);
+});
