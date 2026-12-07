@@ -49,7 +49,7 @@ test('the seeded pages: seven, four locked at the three levels', () => {
   const levels = Object.fromEntries(pagesOf(env).map((p) => [p.slug, p.read_level]));
   assert.deepEqual(levels, {
     home: 'open', 'leave-and-call': 'open', 'baby-mo': 'open',
-    'new-mo': 'resident', junior: 'resident', 'senior-resident': 'senior', ac: 'consultant',
+    'new-mo': 'mopex', junior: 'mopex', 'senior-resident': 'senior', ac: 'consultant',
   });
 });
 

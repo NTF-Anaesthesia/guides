@@ -4,13 +4,14 @@ import { fakeD1 } from './d1.mjs';
 // Cookie value -> who, as ntf-id's session() would answer. Made-up members.
 export const PEOPLE = {
   none: { id: 101, name: 'Nora Lim', email: 'nora.lim@example.com', level: 'none', rank: 0, tags: [], admin: false },
-  resident: { id: 102, name: 'Ravi Kumar', email: 'ravi.kumar@example.com', level: 'resident', rank: 1, tags: [], admin: false },
-  senior: { id: 103, name: 'Siti Rahman', email: 'siti.rahman@example.com', level: 'senior', rank: 2, tags: [], admin: false },
-  consultant: { id: 104, name: 'Chen Wei', email: 'chen.wei@example.com', level: 'consultant', rank: 3, tags: [], admin: false },
+  mopex: { id: 106, name: 'Mei Tan', email: 'mei.tan@example.com', level: 'mopex', rank: 1, tags: [], admin: false },
+  resident: { id: 102, name: 'Ravi Kumar', email: 'ravi.kumar@example.com', level: 'resident', rank: 2, tags: [], admin: false },
+  senior: { id: 103, name: 'Siti Rahman', email: 'siti.rahman@example.com', level: 'senior', rank: 3, tags: [], admin: false },
+  consultant: { id: 104, name: 'Chen Wei', email: 'chen.wei@example.com', level: 'consultant', rank: 4, tags: [], admin: false },
   admin: { id: 105, name: 'Ada Ong', email: 'ada.ong@example.com', level: 'none', rank: 0, tags: [], admin: true },
 };
 
-export const IDENTITIES = ['signedout', 'none', 'resident', 'senior', 'consultant'];
+export const IDENTITIES = ['signedout', 'none', 'mopex', 'resident', 'senior', 'consultant'];
 
 export function cookieFor(identity) {
   return identity === 'signedout' ? '' : `other=1; __Secure-ntf_sid=tok-${identity}`;

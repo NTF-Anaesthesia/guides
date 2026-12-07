@@ -6,8 +6,8 @@ const idBase = process.argv[3] || 'https://id.anantf.com';
 const secret = process.env.TEST_DOOR_SECRET;
 if (!secret) { console.error('TEST_DOOR_SECRET missing'); process.exit(2); }
 
-const RANK = { signedout: -1, none: 0, resident: 1, senior: 2, consultant: 3, admin: 3 };
-const PAGES = { 'leave-and-call': -1, 'baby-mo': -1, 'new-mo': 1, junior: 1, 'senior-resident': 2, ac: 3 };
+const RANK = { signedout: -1, none: 0, mopex: 1, resident: 2, senior: 3, consultant: 4, admin: 4 };
+const PAGES = { 'leave-and-call': -1, 'baby-mo': -1, 'new-mo': 1, junior: 1, 'senior-resident': 3, ac: 4 };
 let failed = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed++; };
 
@@ -61,7 +61,7 @@ const post = await fetch(`${base}/ac`, { method: 'POST', redirect: 'manual' });
 ok(post.status === 405 && post.headers.get('Allow') === 'GET, HEAD', `POST /ac is refused (${post.status}, Allow ${post.headers.get('Allow')})`);
 
 // Editing (S5): who gets the edit form and the history; a cross-site save is refused; a preview is drawn by the server.
-const EDIT = { signedout: [], none: [], resident: ['new-mo', 'junior'], senior: ['new-mo', 'junior', 'senior-resident'],
+const EDIT = { signedout: [], none: [], mopex: ['new-mo', 'junior'], resident: ['new-mo', 'junior'], senior: ['new-mo', 'junior', 'senior-resident'],
   consultant: ['leave-and-call', 'baby-mo', 'new-mo', 'junior', 'senior-resident', 'ac'], admin: ['leave-and-call', 'baby-mo', 'new-mo', 'junior', 'senior-resident', 'ac'] };
 for (const who of Object.keys(RANK)) {
   const cookie = await cookieFor(who);
