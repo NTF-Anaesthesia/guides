@@ -26,6 +26,8 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
   (`flamingbeing/app-wiki`, private, read access for the maintainers); fixes there go through the owner, then this
   repo bumps the version (`package.json`, `package-lock.json`, `CORE_WIKI` in `src/http.js`, the import in
   `public/app.js`; `test/shell.test.mjs` fails if they disagree).
+- Which core parts this app uses, how they are pinned and the router, Back and part rules: `docs/core.md` in
+  `NTF-Anaesthesia/mo` (public). A core or app-wiki fix is the owner's: ask him, then bump the pin here.
 - Read `NOTES.md` and `STATUS.md` before changing the app.
 - Relative paths inside the app; links to other NTF pages are absolute, e.g. https://anantf.com/.
 - Installable web apps cancel the browser's automatic install prompt: here `public/app.js` does it
