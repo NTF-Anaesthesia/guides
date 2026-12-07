@@ -16,6 +16,10 @@ const host = /** @type {HTMLElement} */ (document.getElementById('main'));
 const backLink = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-back'));
 const account = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-account'));
 const HOME_LEAD = { href: 'https://anantf.com/', label: 'anantf.com' };
+// The server named Back for the first screen (its parent's title); later screens name it after the screen underneath.
+const first = { screen: host.querySelector('.ui-screen'), href: backLink?.getAttribute('href') || '', label: backLink?.textContent || '' };
+/** Back's words for an address with no screen drawn for it yet @param {string} to */
+const labelFor = (to) => (to === '/' ? 'Guides' : /\/history(\?|$)/.test(to) ? 'History' : /\/rev\/\d+$/.test(to) ? 'Version' : 'Back');
 
 // The query words a return address keeps (as src/views.js backUrl): only section and before, only as numbers.
 const BACK_KEYS = { section: /^(0|[1-9][0-9]{0,4})$/, before: /^[1-9][0-9]{0,9}$/ };
@@ -48,7 +52,8 @@ function bar() {
     } else {
       const under = router.screens().find((el) => el !== cur.screen && el.dataset.route === to);
       backLink.href = to;
-      backLink.textContent = under?.dataset.title || (to === '/' ? 'Guides' : 'Back');
+      backLink.textContent = under?.dataset.title
+        || (cur.screen === first.screen && to === first.href && first.label ? first.label : labelFor(to));
       backLink.dataset.back = '1';
     }
   }
