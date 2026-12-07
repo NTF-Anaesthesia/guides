@@ -121,22 +121,27 @@ test('locked guide, then Sign out, then Back: none of its text shows', async ({ 
 });
 
 test('a screen sliding in while its part loads covers the whole window, not just the top of it', async ({ page }) => {
-  // The next screen slides in at once and fills in when its part arrives; on a slow network it slid in empty at 60vh
-  // (app-ui's screens.css), so the page underneath showed below it.
+  // The next screen fills in when its part arrives; on a slow network it slid in empty at 60vh (app-ui's screens.css
+  // before rc.152), so the page underneath showed below it. Since rc.151 the router waits a moment for the part, then
+  // slides the screen in anyway, busy: every frame from the tap until the part arrives, a new screen that shows is full height.
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
-  // tap and measure in one go, a frame after the tap: the slide lasts a fraction of a second
-  const m = await page.evaluate(() => new Promise((done) => {
-    document.querySelector('#main > .ui-screen.is-top a[href="/leave-and-call"]').click();
-    requestAnimationFrame(() => {
-      const el = document.querySelector('#main > .ui-screen.is-entering');
-      done(el && { bottom: el.getBoundingClientRect().bottom, inner: window.innerHeight, empty: !el.textContent.trim() });
-    });
+  const frames = await page.evaluate(() => new Promise((done) => {
+    const old = document.querySelector('#main > .ui-screen.is-top'), out = [], t0 = performance.now();
+    old.querySelector('a[href="/leave-and-call"]').click();
+    const look = () => {
+      for (const el of document.querySelectorAll('#main > .ui-screen:is(.is-entering, .is-busy, .is-top)')) {
+        const r = el.getBoundingClientRect();
+        if (el === old || !r.height) continue;   // not showing yet (the router's short wait, before it slides in)
+        out.push({ bottom: r.bottom, inner: window.innerHeight, empty: !el.textContent.trim(), cls: el.className });
+      }
+      if (performance.now() - t0 < 1200) requestAnimationFrame(look); else done(out);
+    };
+    requestAnimationFrame(look);
   }));
-  expect(m, 'a screen is sliding in').not.toBeNull();
-  expect(m.empty, 'its part has not arrived yet').toBe(true);
-  expect(m.bottom, 'the entering screen reaches the foot of the window').toBeGreaterThanOrEqual(m.inner);
+  expect(frames.some((f) => f.empty), 'a new screen showed while its part had not arrived yet').toBe(true);
+  for (const f of frames) expect(f.bottom, `the new screen reaches the foot of the window (${f.cls})`).toBeGreaterThanOrEqual(f.inner);
   await expect(top(page)).toContainText('Line 6 of part 12');
   await settled(page);
 });
