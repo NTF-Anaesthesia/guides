@@ -126,11 +126,17 @@ test('a screen sliding in while its part loads covers the whole window, not just
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
-  await tap(page, 'a[href="/leave-and-call"]');
-  const entering = page.locator('#main > .ui-screen.is-entering');
-  await expect(entering).toHaveCount(1);
-  const { bottom, inner } = await entering.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, inner: window.innerHeight }));
-  expect(bottom, 'the entering screen reaches the foot of the window').toBeGreaterThanOrEqual(inner);
+  // tap and measure in one go, a frame after the tap: the slide lasts a fraction of a second
+  const m = await page.evaluate(() => new Promise((done) => {
+    document.querySelector('#main > .ui-screen.is-top a[href="/leave-and-call"]').click();
+    requestAnimationFrame(() => {
+      const el = document.querySelector('#main > .ui-screen.is-entering');
+      done(el && { bottom: el.getBoundingClientRect().bottom, inner: window.innerHeight, empty: !el.textContent.trim() });
+    });
+  }));
+  expect(m, 'a screen is sliding in').not.toBeNull();
+  expect(m.empty, 'its part has not arrived yet').toBe(true);
+  expect(m.bottom, 'the entering screen reaches the foot of the window').toBeGreaterThanOrEqual(m.inner);
   await expect(top(page)).toContainText('Line 6 of part 12');
   await settled(page);
 });
