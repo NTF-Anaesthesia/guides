@@ -43,7 +43,7 @@ never fetches a page's own address, so a reload or a shared link always gets a w
 | `GET /<slug>/history`, `GET /<slug>/rev/<id>` | History (`?before=<id>` for older ones) and one version with its diff. |
 | `GET`, `POST /<slug>/rev/<id>/restore` | Restore an older version (asks once; makes a new version). |
 | `GET /changes` | Recent changes, for members. |
-| `GET /settings` | Settings: Install this app, Version, Check for updates, About (app core's settings screen). No page text. |
+| `GET /settings` | Settings: Version, Check for updates, About (app core's settings screen). No page text. |
 
 A link-preview fetcher (WhatsApp, Telegram and the like) with no session cookie gets a locked guide's padlock page
 with status 200 instead of 403, so the chat shows a card; the body is the same padlock (no page text), still

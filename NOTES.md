@@ -3,8 +3,8 @@
 Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotchas, why something is the way it is) go here.
 
 - Installable web apps stay installable but are never prompted (see `AGENTS.md`). The prompt is cancelled in
-  `public/app.js`, not inline, because the Content-Security-Policy allows no inline script (the event is kept for
-  Settings' "Install this app" row). `public/sw.js` caches nothing, so locked pages are never stored on a device.
+  `public/app.js`, not inline, because the Content-Security-Policy allows no inline script; Settings has no Install
+  row (`install: false`). `public/sw.js` caches nothing, so locked pages are never stored on a device.
 - app-wiki (the wiki's code, private) installs with `node tools/install.mjs` (`npm ci` with npm's preparing of git packages off, since app-wiki's dev packages are private: see the file) over SSH: GitHub Actions uses a read-only deploy key on
   `flamingbeing/app-wiki` whose private half is the secret `APP_WIKI_DEPLOY_KEY` here (made 7 Dec 2026; to rotate:
   ask the owner). Locally, any GitHub login with read access works
@@ -15,8 +15,8 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   Sign in and Sign out are whole page loads (another site), so after Sign out nothing drawn for the member stays in
   memory, and every entry Back reaches is drawn again by the server.
 - Settings and the update prompt (7 Dec 2026, B2): `/settings` is a route of its own (the gear in the bar), drawn by
-  the server as a frame and filled by app-ui's `settings-screen.js` with only its About group (Install, Version, Check
-  for updates, About). Updates are app core's `update/register.js`: `public/sw.js` carries a `VERSION` that the deploy
+  the server as a frame and filled by app-ui's `settings-screen.js` with only its About group (Version, Check for
+  updates, About). Updates are app core's `update/register.js`: `public/sw.js` carries a `VERSION` that the deploy
   stamps (`tools/stamp-versions.mjs`, `guides-<commit date>-<sha8>`; `guides-dev` unstamped) and answers it to
   `{type: 'update:version'}`; a new worker takes over at once and the page reloads by itself only when `canReload` in
   `public/app.js` says nothing would be lost (no Save on its way, no box with unsaved text), else at the next field

@@ -11,6 +11,7 @@ test('Settings opens from the bar as a screen (core\'s About rows), and Back ret
   await expect(top(page).locator('.ui-settings')).toContainText('Version');
   await expect(top(page).locator('.ui-settings')).toContainText('Check for updates');
   await expect(top(page).locator('.ui-settings')).toContainText('About this app');
+  await expect(top(page).locator('.ui-settings'), 'installable, never prompted: no install button').not.toContainText('Install');
   await expect(page).toHaveTitle('Settings · NTF guides');
   await expect(page.locator('#bar-back')).toHaveText('Leave and call requests');
   expect(await same(page), 'same document').toBe(true);

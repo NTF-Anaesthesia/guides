@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { handle, PART, ROUTES } from '../src/app.js';
 import { canRead, canSeeHistory } from '../src/levels.js';
 import { CORE_UI, CORE_WIKI, CSP } from '../src/http.js';
+import { SETTINGS_BODY } from '../src/views.js';
 import { IDENTITIES, PEOPLE, PRIVATE, pagesOf, plantMarkers, req, revisionsOf, testEnv } from './helpers.mjs';
 
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'];
@@ -156,6 +157,13 @@ test('the pinned core addresses agree: page head, page script, CSP and package.j
   assert.match(CSP, /script-src 'self' https:\/\/core\.anawj\.com;/);
   assert.match(CSP, /style-src 'self' https:\/\/design\.anantf\.com https:\/\/core\.anawj\.com;/);
   assert.match(CSP, /connect-src 'self';/);
+});
+
+test('Settings: the frame drawn in the page is the server\'s (less its noscript line), so both ways in look alike', () => {
+  const script = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const inPage = /const SETTINGS_BODY = '([^']*)';/.exec(script)?.[1];
+  assert.ok(inPage, 'public/app.js has its SETTINGS_BODY');
+  assert.equal(SETTINGS_BODY.replace(/<noscript>[\s\S]*<\/noscript>/, ''), inPage);
 });
 
 test('a whole page holds the bar and the screen the router adopts, and loads the shell as a module', async () => {

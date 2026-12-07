@@ -10,9 +10,8 @@ import { wikiScreens } from 'https://core.anawj.com/wiki/0.1.0/screens/index.js'
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.149/';
 
-// The browser's install prompt is never shown unasked; it is kept for core's "Install this app" row in Settings.
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); /** @type {any} */ (globalThis).coreInstallPrompt = e; });
-addEventListener('appinstalled', () => { /** @type {any} */ (globalThis).coreInstallPrompt = null; });
+// The browser's install prompt is never shown: installable, never prompted (AGENTS.md).
+addEventListener('beforeinstallprompt', (e) => e.preventDefault());
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS press states
 
 const host = /** @type {HTMLElement} */ (document.getElementById('main'));
@@ -95,8 +94,9 @@ async function mountSettings(screen, signal) {
     if (signal?.aborted || !box.isConnected) return;
     const stop = settingsScreen(box, {
       settings: NO_OPTIONS, file: false, sections: [],
-      about: { name: 'NTF guides', update: updateApi },
-      labels: { installSub: 'Opens from your home screen like an app', checkButton: 'Check' },
+      // install: false: installable, never prompted, no install button (AGENTS.md)
+      about: { name: 'NTF guides', update: updateApi, install: false },
+      labels: { checkButton: 'Check' },
     });
     signal?.addEventListener('abort', stop, { once: true }); // the screen was dropped or drawn again
   } catch {
@@ -139,10 +139,11 @@ const updateApi = {
     const w = reg.installing || reg.waiting;
     if (!w) return false;
     return new Promise((resolve) => {
-      const done = () => { if (w.state === 'activated' || w.state === 'redundant') { w.removeEventListener('statechange', done); resolve(w.state === 'activated'); } };
+      const end = (/** @type {boolean} */ ok) => { clearTimeout(timer); w.removeEventListener('statechange', done); resolve(ok); };
+      const done = () => { if (w.state === 'activated' || w.state === 'redundant') end(w.state === 'activated'); };
+      const timer = setTimeout(() => end(false), 15000);
       w.addEventListener('statechange', done);
       done();
-      setTimeout(() => resolve(false), 15000);
     });
   },
   retryUpdate: () => updates?.retryUpdate(),
