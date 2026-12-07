@@ -46,6 +46,8 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - Who saved a page (the name in "Last changed", History, diffs, Recent changes, the conflict line) is shown only to
   members (resident or above, or admins) who can read the page (`canSeeHistory`). Signing in with any Google account
   gives level none, which is not a member. New revisions store the Google name, never the email.
+- Restore brings back old text, so it needs `canSeeHistory` as well as the edit right: level none may edit a
+  signed-in page but not restore it (7 Dec 2026; test in `test/levels.test.mjs`).
 - When `ntf-id` fails or takes longer than 5 s, the home page and open pages are still answered as to a signed-out
   reader (never cached, with a line saying so); locked pages, history, editing and every POST answer 503.
 - HEAD runs the GET handler and drops the body; 405 answers carry `Allow`. The level matrix checks HEAD on every path.
