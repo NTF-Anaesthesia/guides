@@ -119,3 +119,24 @@ test('locked guide, then Sign out, then Back: none of its text shows', async ({ 
   }
   expect(seen, 'Back reached the signed-in visit\'s guide entry').toContain('/resident');
 });
+
+test('a screen sliding in while its part loads covers the whole window, not just the top of it', async ({ page }) => {
+  // The next screen slides in at once and fills in when its part arrives; on a slow network it slid in empty at 60vh
+  // (app-ui's screens.css), so the page underneath showed below it.
+  await page.goto('/');
+  await expect(top(page)).toContainText('Leave and call requests');
+  await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  // tap and measure in one go, a frame after the tap: the slide lasts a fraction of a second
+  const m = await page.evaluate(() => new Promise((done) => {
+    document.querySelector('#main > .ui-screen.is-top a[href="/leave-and-call"]').click();
+    requestAnimationFrame(() => {
+      const el = document.querySelector('#main > .ui-screen.is-entering');
+      done(el && { bottom: el.getBoundingClientRect().bottom, inner: window.innerHeight, empty: !el.textContent.trim() });
+    });
+  }));
+  expect(m, 'a screen is sliding in').not.toBeNull();
+  expect(m.empty, 'its part has not arrived yet').toBe(true);
+  expect(m.bottom, 'the entering screen reaches the foot of the window').toBeGreaterThanOrEqual(m.inner);
+  await expect(top(page)).toContainText('Line 6 of part 12');
+  await settled(page);
+});
