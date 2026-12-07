@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle } from '../src/app.js';
-import { renderMarkdown } from '../src/render.js';
+import { renderMarkdown } from 'app-wiki';
 import { req, testEnv } from './helpers.mjs';
 
 async function current(env, slug = 'resident') {

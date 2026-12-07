@@ -1,0 +1,19 @@
+{
+  "name": "guides",
+  "private": true,
+  "type": "module",
+  "description": "The members' guides wiki at guides.anantf.com: a Cloudflare Worker on app-wiki, with app-ui's router in the browser.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node tools/check.mjs",
+    "e2e": "playwright test -c e2e/playwright.config.mjs"
+  },
+  "dependencies": {
+    "app-wiki": "git+ssh://git@github.com/flamingbeing/app-wiki.git#v0.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1"
+  }
+}

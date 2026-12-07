@@ -1,7 +1,7 @@
 // The renderer against hostile input: no raw HTML, no event attributes, no script or data links, no style attributes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderInline, renderMarkdown, safeHref } from '../src/render.js';
+import { renderInline, renderMarkdown, safeHref } from 'app-wiki';
 
 const HOSTILE = [
   '<script>alert(1)</script>',

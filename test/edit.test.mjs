@@ -3,9 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle } from '../src/app.js';
-import { getSection, listSections, matchSection, replaceSection } from '../src/sections.js';
-import { foldDiff, lineDiff } from '../src/diff.js';
-import { renderMarkdown } from '../src/render.js';
+import { getSection, listSections, matchSection, replaceSection } from 'app-wiki';
+import { foldDiff, lineDiff } from 'app-wiki';
+import { renderMarkdown } from 'app-wiki';
 import { PRIVATE, req, testEnv } from './helpers.mjs';
 
 const PAGE = [
