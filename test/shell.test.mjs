@@ -135,7 +135,7 @@ test('a restore sent as a part lands with Wiki-Go', async () => {
 
 test('the sign-in check down: a part is drawn (503, its message), never a 401', async () => {
   const env = testEnv({ ID: { sessionAndCookie: async () => { throw new Error('down'); } } });
-  const res = await handle(req(`${PART}/resident`, { identity: 'resident' }), env);
+  const res = await handle(req(`${PART}/junior`, { identity: 'resident' }), env);
   assert.equal(res.status, 503);
   assert.match(await res.text(), /did not answer/);
 });

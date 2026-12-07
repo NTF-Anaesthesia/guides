@@ -77,13 +77,13 @@ const PAGE = '# One\n\nfirst text\n\n# Two\n\nsecond text\n\n# Three\n\nthird te
 
 test('two people saving different sections: the second save goes through and keeps both changes', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  const a = await post(env, '/resident/edit', 'resident', { body: '# One\n\nfirst text ZZA\n\n', section: '1', base_rev: String(base), action: 'save' });
+  const base = setBody(env, 'junior', PAGE);
+  const a = await post(env, '/junior/edit', 'resident', { body: '# One\n\nfirst text ZZA\n\n', section: '1', base_rev: String(base), action: 'save' });
   assert.equal(a.status, 303);
-  const mid = await current(env, 'resident');
-  const b = await post(env, '/resident/edit', 'senior', { body: '# Three\n\nthird text ZZB\n', section: '3', base_rev: String(base), action: 'save' });
+  const mid = await current(env, 'junior');
+  const b = await post(env, '/junior/edit', 'senior', { body: '# Three\n\nthird text ZZB\n', section: '3', base_rev: String(base), action: 'save' });
   assert.equal(b.status, 303);
-  const now = await current(env, 'resident');
+  const now = await current(env, 'junior');
   assert.ok(now.body.includes('ZZA') && now.body.includes('ZZB'), now.body);
   assert.equal(now.base_rev, mid.id); // built on the newer revision, not the one he opened
   assert.match(b.headers.get('Location'), /\?saved=\d+#three$/);
@@ -91,18 +91,18 @@ test('two people saving different sections: the second save goes through and kee
 
 test('the same section changed by someone else is still a conflict', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  setBody(env, 'resident', PAGE.replace('third text', 'third text changed'));
-  const b = await post(env, '/resident/edit', 'resident', { body: '# Three\n\nZZMINE\n', section: '3', base_rev: String(base), action: 'save' });
+  const base = setBody(env, 'junior', PAGE);
+  setBody(env, 'junior', PAGE.replace('third text', 'third text changed'));
+  const b = await post(env, '/junior/edit', 'resident', { body: '# Three\n\nZZMINE\n', section: '3', base_rev: String(base), action: 'save' });
   assert.equal(b.status, 409);
   assert.ok((await b.text()).includes('ZZMINE'));
 });
 
 test('a whole-page save over a newer version is still a conflict', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  setBody(env, 'resident', PAGE.replace('first text', 'first changed'));
-  const b = await post(env, '/resident/edit', 'resident', { body: `${PAGE}ZZ`, section: '', base_rev: String(base), action: 'save' });
+  const base = setBody(env, 'junior', PAGE);
+  setBody(env, 'junior', PAGE.replace('first text', 'first changed'));
+  const b = await post(env, '/junior/edit', 'resident', { body: `${PAGE}ZZ`, section: '', base_rev: String(base), action: 'save' });
   assert.equal(b.status, 409);
 });
 
@@ -110,37 +110,37 @@ test('a whole-page save over a newer version is still a conflict', async () => {
 
 test('after a section save, and on Cancel, the reader lands at that section', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', `${PAGE}\n# Two\n\nanother two\n`);
+  const base = setBody(env, 'junior', `${PAGE}\n# Two\n\nanother two\n`);
   assert.equal(sectionAnchor(`${PAGE}\n# Two\n\nx\n`, 4), 'two-2');
   assert.equal(sectionAnchor(PAGE, 0), '');
-  const form = await (await get(env, '/resident/edit?section=4', 'resident')).text();
-  assert.ok(form.includes('href="/resident#two-2">Cancel'), 'cancel link');
-  const res = await post(env, '/resident/edit?section=2', 'resident', { body: '# Two renamed\n\nZZ\n\n', section: '2', base_rev: String(base), action: 'save', anchor: 'two' });
-  assert.match(res.headers.get('Location'), /\/resident\?saved=\d+#two-renamed$/);
+  const form = await (await get(env, '/junior/edit?section=4', 'resident')).text();
+  assert.ok(form.includes('href="/junior#two-2">Cancel'), 'cancel link');
+  const res = await post(env, '/junior/edit?section=2', 'resident', { body: '# Two renamed\n\nZZ\n\n', section: '2', base_rev: String(base), action: 'save', anchor: 'two' });
+  assert.match(res.headers.get('Location'), /\/junior\?saved=\d+#two-renamed$/);
   // Whole-page saves land at the top.
-  const cur = await current(env, 'resident');
-  const whole = await post(env, '/resident/edit', 'resident', { body: 'ZZ whole', section: '', base_rev: String(cur.id), action: 'save' });
+  const cur = await current(env, 'junior');
+  const whole = await post(env, '/junior/edit', 'resident', { body: 'ZZ whole', section: '', base_rev: String(cur.id), action: 'save' });
   assert.match(whole.headers.get('Location'), /\?saved=\d+$/);
 });
 
 test('the anchor carried by the form is checked before it reaches a link', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  const html = await (await post(env, '/resident/edit?section=1', 'resident', { body: '# One\nx', section: '1', base_rev: String(base), action: 'preview', anchor: '"><b>x' })).text();
+  const base = setBody(env, 'junior', PAGE);
+  const html = await (await post(env, '/junior/edit?section=1', 'resident', { body: '# One\nx', section: '1', base_rev: String(base), action: 'preview', anchor: '"><b>x' })).text();
   assert.ok(!html.includes('<b>x'));
-  assert.ok(html.includes('href="/resident">Cancel'));
-  const ok = await (await post(env, '/resident/edit?section=1', 'resident', { body: '# One\nx', section: '1', base_rev: String(base), action: 'preview', anchor: 'one' })).text();
-  assert.ok(ok.includes('href="/resident#one">Cancel'));
+  assert.ok(html.includes('href="/junior">Cancel'));
+  const ok = await (await post(env, '/junior/edit?section=1', 'resident', { body: '# One\nx', section: '1', base_rev: String(base), action: 'preview', anchor: 'one' })).text();
+  assert.ok(ok.includes('href="/junior#one">Cancel'));
 });
 
 // --- Preview in view ---------------------------------------------------------------------------------------------------
 
 test('Preview comes back scrolled to the preview', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', PAGE);
-  const form = await (await get(env, '/resident/edit?section=2', 'resident')).text();
-  assert.ok(form.includes('formaction="/resident/edit?section=2#preview"'));
-  const html = await (await post(env, '/resident/edit?section=2', 'resident', { body: '# Two\nZZPREV', section: '2', base_rev: String(base), action: 'preview' })).text();
+  const base = setBody(env, 'junior', PAGE);
+  const form = await (await get(env, '/junior/edit?section=2', 'resident')).text();
+  assert.ok(form.includes('formaction="/junior/edit?section=2#preview"'));
+  const html = await (await post(env, '/junior/edit?section=2', 'resident', { body: '# Two\nZZPREV', section: '2', base_rev: String(base), action: 'preview' })).text();
   assert.ok(html.includes('id="preview"'));
 });
 
@@ -148,26 +148,26 @@ test('Preview comes back scrolled to the preview', async () => {
 
 test('a guide with three or more main headings gets a contents list, escaped, linking each heading', async () => {
   const env = testEnv();
-  setBody(env, 'resident', `${PAGE}\n# Four <b>bold</b> & more\n\n## Sub part\n`);
-  const html = await (await get(env, '/resident', 'resident')).text();
+  setBody(env, 'junior', `${PAGE}\n# Four <b>bold</b> & more\n\n## Sub part\n`);
+  const html = await (await get(env, '/junior', 'resident')).text();
   assert.ok(html.includes('<details class="guide-toc">'));
   for (const id of ['one', 'two', 'three']) assert.ok(html.includes(`<a href="#${id}">`), id);
   assert.ok(html.includes('Four &lt;b&gt;bold&lt;/b&gt; &amp; more'));
   assert.ok(!html.includes('href="#sub-part"'));
-  setBody(env, 'resident', '# One\n\nx\n\n# Two\n\ny\n');
-  assert.ok(!(await (await get(env, '/resident', 'resident')).text()).includes('guide-toc'));
+  setBody(env, 'junior', '# One\n\nx\n\n# Two\n\ny\n');
+  assert.ok(!(await (await get(env, '/junior', 'resident')).text()).includes('guide-toc'));
   // Only a reader of the page gets it: the padlock page has none.
-  setBody(env, 'resident', PAGE);
-  assert.ok(!(await (await get(env, '/resident', 'none')).text()).includes('guide-toc'));
+  setBody(env, 'junior', PAGE);
+  assert.ok(!(await (await get(env, '/junior', 'none')).text()).includes('guide-toc'));
 });
 
 // --- Notices ---------------------------------------------------------------------------------------------------------
 
 test('only "Saved." and "Nothing changed" mark a save as done for the page script; "Restored." does not', async () => {
   const env = testEnv();
-  const saved = await (await get(env, '/resident?saved=3', 'resident')).text();
+  const saved = await (await get(env, '/junior?saved=3', 'resident')).text();
   assert.ok(saved.includes('data-done="1"'));
-  const restored = await (await get(env, '/resident?restored=3', 'resident')).text();
+  const restored = await (await get(env, '/junior?restored=3', 'resident')).text();
   assert.ok(restored.includes('guide-notice') && !restored.includes('data-done'));
 });
 
@@ -185,7 +185,7 @@ test('level none: plain label, and the card says which email to send', async () 
 
 test('the padlock page says the switch starts with signing out', async () => {
   const env = testEnv();
-  const body = await (await get(env, '/resident', 'none')).text();
+  const body = await (await get(env, '/junior', 'none')).text();
   assert.ok(body.includes('asks you to sign out first'));
 });
 

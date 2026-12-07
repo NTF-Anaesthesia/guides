@@ -42,7 +42,7 @@ test('an open page shows the date to everyone, the editor only to members who ma
 
 test('a member with no Google name is saved as "A member", never by email', async () => {
   const env = testEnv();
-  const meta = await getPageMeta(env.DB, 'guides', 'resident');
+  const meta = await getPageMeta(env.DB, 'guides', 'junior');
   const saved = await saveRevision(env.DB, meta, { body: 'x', who: { id: 7, name: '', email: 'no.name@example.com' }, baseRev: meta.current_rev });
   const row = env.DB.raw.prepare('SELECT author_name FROM revisions WHERE id = ?').get(saved.id);
   assert.equal(row.author_name, 'A member');
@@ -79,20 +79,20 @@ test('a long run of spaces or line breaks does not stall the section code or the
   const t = ms(() => replaceSection('# A\nx\n# B\ny\n', 1, `# A\n${'\n'.repeat(80000)}z`));
   assert.ok(t < 300, `replaceSection took ${Math.round(t)} ms`);
   const env = testEnv();
-  setBody(env, 'resident', `# Head${' '.repeat(80000)}x\n\ntext\n`);
-  const took = await bestAsync(async () => (await get(env, '/resident/edit?section=1', 'resident')).text());
+  setBody(env, 'junior', `# Head${' '.repeat(80000)}x\n\ntext\n`);
+  const took = await bestAsync(async () => (await get(env, '/junior/edit?section=1', 'resident')).text());
   assert.ok(took < 500, `edit form took ${Math.round(took)} ms`);
 });
 
 test('the size cap comes before preview and section work', async () => {
   const env = testEnv();
-  const cur = await current(env, 'resident');
+  const cur = await current(env, 'junior');
   const big = `${'y'.repeat(100)}\n`.repeat(950);
   for (const form of [
     { body: big, section: '', base_rev: String(cur.id), action: 'preview' },
     { body: big, section: '0', base_rev: String(cur.id), action: 'save' },
   ]) {
-    const res = await post(env, '/resident/edit', 'resident', form);
+    const res = await post(env, '/junior/edit', 'resident', form);
     assert.equal(res.status, 413, form.action);
     assert.ok((await res.text()).includes('at most 90 KB'));
   }
@@ -121,15 +121,15 @@ test('new text above a page that starts with a heading stays off the heading lin
 
 test('a section save that would swallow the headings after it is refused with the text kept', async () => {
   const env = testEnv();
-  const base = setBody(env, 'resident', '# A\nx\n\n# B\ny\n');
-  const res = await post(env, '/resident/edit', 'resident', { body: '# A\n```\nZZFENCE', section: '1', base_rev: String(base), action: 'save' });
+  const base = setBody(env, 'junior', '# A\nx\n\n# B\ny\n');
+  const res = await post(env, '/junior/edit', 'resident', { body: '# A\n```\nZZFENCE', section: '1', base_rev: String(base), action: 'save' });
   assert.equal(res.status, 400);
   const html = await res.text();
   assert.ok(html.includes('ZZFENCE'));
   assert.ok(html.includes('guide-error'));
-  assert.equal((await current(env, 'resident')).id, base);
+  assert.equal((await current(env, 'junior')).id, base);
   // A section save that adds its own sub-heading is fine.
-  const ok = await post(env, '/resident/edit', 'resident', { body: '# A\nx\n\n## A child\nz\n', section: '1', base_rev: String(base), action: 'save' });
+  const ok = await post(env, '/junior/edit', 'resident', { body: '# A\nx\n\n## A child\nz\n', section: '1', base_rev: String(base), action: 'save' });
   assert.equal(ok.status, 303);
 });
 
@@ -137,16 +137,16 @@ test('a section save that would swallow the headings after it is refused with th
 
 test('an empty whole-page save, or a form without the text, is refused', async () => {
   const env = testEnv();
-  const cur = await current(env, 'resident');
+  const cur = await current(env, 'junior');
   for (const form of [
     { body: '  \n ', section: '', base_rev: String(cur.id), action: 'save' },
     { section: '', base_rev: String(cur.id), action: 'save' },
   ]) {
-    const res = await post(env, '/resident/edit', 'resident', form);
+    const res = await post(env, '/junior/edit', 'resident', form);
     assert.equal(res.status, 400);
     if ('body' in form) assert.ok((await res.text()).includes('guide-error'));
   }
-  assert.equal((await current(env, 'resident')).id, cur.id);
+  assert.equal((await current(env, 'junior')).id, cur.id);
 });
 
 // --- Home notice ---------------------------------------------------------------------------------------------------
@@ -168,10 +168,10 @@ test('saving the home intro comes back to the home page with the notice', async 
 
 test('padlock page for a member below the level: email, plain wording, switch account', async () => {
   const env = testEnv();
-  const body = await (await get(env, '/resident', 'none')).text();
+  const body = await (await get(env, '/junior', 'none')).text();
   assert.ok(body.includes('nora.lim@example.com'));
   assert.ok(!body.includes('not yet added'));
-  assert.ok(body.includes('https://id.anantf.com/signout?return=' + encodeURIComponent('https://id.anantf.com/signin?return=' + encodeURIComponent('https://guides.anantf.com/resident'))));
+  assert.ok(body.includes('https://id.anantf.com/signout?return=' + encodeURIComponent('https://id.anantf.com/signin?return=' + encodeURIComponent('https://guides.anantf.com/junior'))));
 });
 
 test('refusals for a signed-out visitor offer Sign in with Google', async () => {
@@ -184,12 +184,12 @@ test('refusals for a signed-out visitor offer Sign in with Google', async () => 
 
 test('a section save refused for a signed-out visitor signs in back to that section', async () => {
   const env = testEnv();
-  setBody(env, 'resident', '# A\nx\n');
-  const form = await (await get(env, '/resident/edit?section=1', 'resident')).text();
-  assert.ok(form.includes('action="/resident/edit?section=1"'));
-  const res = await handle(req('/resident/edit?section=1', { method: 'POST', form: { body: 'x', section: '1', base_rev: '1', action: 'save' } }), env);
+  setBody(env, 'junior', '# A\nx\n');
+  const form = await (await get(env, '/junior/edit?section=1', 'resident')).text();
+  assert.ok(form.includes('action="/junior/edit?section=1"'));
+  const res = await handle(req('/junior/edit?section=1', { method: 'POST', form: { body: 'x', section: '1', base_rev: '1', action: 'save' } }), env);
   assert.equal(res.status, 403);
-  assert.ok((await res.text()).includes('return=' + encodeURIComponent('https://guides.anantf.com/resident/edit?section=1')));
+  assert.ok((await res.text()).includes('return=' + encodeURIComponent('https://guides.anantf.com/junior/edit?section=1')));
 });
 
 // --- Share cards ---------------------------------------------------------------------------------------------------

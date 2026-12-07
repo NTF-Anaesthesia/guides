@@ -8,11 +8,11 @@ import { handle } from '../src/app.js';
 import { renderMarkdown } from 'app-wiki';
 import { req, testEnv } from './helpers.mjs';
 
-async function current(env, slug = 'resident') {
+async function current(env, slug = 'junior') {
   return env.DB.raw.prepare('SELECT r.id, r.body, r.base_rev FROM pages p JOIN revisions r ON r.id = p.current_rev WHERE p.slug = ?').get(slug);
 }
 
-function setBody(env, body, slug = 'resident') {
+function setBody(env, body, slug = 'junior') {
   const db = env.DB.raw;
   const page = db.prepare('SELECT id FROM pages WHERE slug = ?').get(slug);
   const r = db.prepare("INSERT INTO revisions (page, body, author, author_name, at, note) VALUES (?, ?, 9, 'Other', ?, 'other')").run(page.id, body, Date.now());
@@ -23,7 +23,7 @@ function setBody(env, body, slug = 'resident') {
 const get = (env, path, identity = 'signedout', headers = {}) => handle(req(path, { identity, headers }), env);
 const post = (env, path, identity, form) => handle(req(path, { identity, method: 'POST', form }), env);
 const saveSection = (env, base, section, body, who = 'resident') =>
-  post(env, '/resident/edit', who, { body, section: String(section), base_rev: String(base), action: 'save' });
+  post(env, '/junior/edit', who, { body, section: String(section), base_rev: String(base), action: 'save' });
 
 // --- Section saves onto a newer version (the cases the reviewers built) ------------------------------------------------
 
@@ -113,7 +113,7 @@ test('an old version stored with CRLF line breaks: the rest of the newer page is
 test('"Saved." is not carried into the sign-in, sign-out or switch-account return addresses', async () => {
   const env = testEnv();
   for (const who of ['signedout', 'resident', 'none']) {
-    for (const path of ['/leave-and-call?saved=1', '/resident?restored=2#x', '/?unchanged=1', '/resident?saved=1&x=2']) {
+    for (const path of ['/leave-and-call?saved=1', '/junior?restored=2#x', '/?unchanged=1', '/junior?saved=1&x=2']) {
       const html = await (await get(env, path, who)).text();
       const links = [...html.matchAll(/href="(https:\/\/id\.anantf\.com\/[^"]+)"/g)].map((m) => decodeURIComponent(decodeURIComponent(m[1].replace(/&amp;/g, '&'))));
       assert.ok(links.length > 0, `${who} ${path}: has a sign-in or sign-out link`);
@@ -121,8 +121,8 @@ test('"Saved." is not carried into the sign-in, sign-out or switch-account retur
     }
   }
   // Round 4: only the query words the site reads stay (here: section); anything else is dropped.
-  const html = await (await get(env, '/resident/edit?saved=1&x=2&section=3', 'signedout')).text();
-  assert.ok(html.includes(encodeURIComponent('https://guides.anantf.com/resident/edit?section=3')));
+  const html = await (await get(env, '/junior/edit?saved=1&x=2&section=3', 'signedout')).text();
+  assert.ok(html.includes(encodeURIComponent('https://guides.anantf.com/junior/edit?section=3')));
   assert.ok(!html.includes('x%3D2'));
 });
 
@@ -153,7 +153,7 @@ test('pages go out compressed (gzip) when the browser accepts it, keeping Vary: 
   assert.equal(open.headers.get('Content-Encoding'), 'gzip');
   assert.equal(open.headers.get('Vary'), 'Cookie, Accept-Encoding');
   assert.match(open.headers.get('Cache-Control'), /no-transform/);
-  const locked = await get(env, '/resident', 'resident', gz);
+  const locked = await get(env, '/junior', 'resident', gz);
   assert.equal(locked.headers.get('Content-Encoding'), 'gzip');
   assert.equal(locked.headers.get('Vary'), 'Accept-Encoding');
   // No gzip asked: none sent.
@@ -179,36 +179,36 @@ test('history shows 100 versions at a time with a link to older ones', async () 
   const env = testEnv();
   const ids = [];
   for (let i = 0; i < 205; i++) ids.push(setBody(env, `# Page\n\nversion ${i}\n`));
-  const first = await (await get(env, '/resident/history', 'resident')).text();
-  const rows = (h) => [...h.matchAll(/href="\/resident\/rev\/(\d+)(?:\?before=\d+)?"/g)].map((m) => Number(m[1]));
+  const first = await (await get(env, '/junior/history', 'resident')).text();
+  const rows = (h) => [...h.matchAll(/href="\/junior\/rev\/(\d+)(?:\?before=\d+)?"/g)].map((m) => Number(m[1]));
   const one = rows(first);
   assert.equal(one.length, 100);
   assert.equal(one[0], ids.at(-1));
-  const older = first.match(/href="\/resident\/history\?before=(\d+)"[^>]*>Older versions/);
+  const older = first.match(/href="\/junior\/history\?before=(\d+)"[^>]*>Older versions/);
   assert.ok(older, 'older link');
   assert.equal(Number(older[1]), one.at(-1));
   assert.ok(first.includes('· current'));
-  const second = await (await get(env, `/resident/history?before=${older[1]}`, 'resident')).text();
+  const second = await (await get(env, `/junior/history?before=${older[1]}`, 'resident')).text();
   const two = rows(second);
   assert.equal(two.length, 100);
   assert.equal(two[0], one.at(-1) - 1);
   assert.ok(!second.includes('· current'), 'the current mark only on the newest');
-  assert.ok(second.includes('href="/resident/history">Newest versions'));
+  assert.ok(second.includes('href="/junior/history">Newest versions'));
   // The last page: no older link (205 here plus the seeded ones).
-  const third = await (await get(env, `/resident/history?before=${two.at(-1)}`, 'resident')).text();
+  const third = await (await get(env, `/junior/history?before=${two.at(-1)}`, 'resident')).text();
   assert.ok(rows(third).length > 0 && rows(third).length < 100);
   assert.ok(!third.includes('Older versions'));
   // A bad value is refused, never put into SQL.
-  assert.equal((await get(env, '/resident/history?before=1%20OR%201', 'resident')).status, 404);
-  assert.equal((await get(env, '/resident/history?before=-3', 'resident')).status, 404);
+  assert.equal((await get(env, '/junior/history?before=1%20OR%201', 'resident')).status, 404);
+  assert.equal((await get(env, '/junior/history?before=-3', 'resident')).status, 404);
   // Levels hold with the query too.
-  assert.equal((await get(env, `/resident/history?before=${older[1]}`, 'none')).status, 403);
+  assert.equal((await get(env, `/junior/history?before=${older[1]}`, 'none')).status, 403);
 });
 
 // --- Names for screen readers ------------------------------------------------------------------------------------------
 
 test('each pencil is named after its own section', () => {
-  const html = renderMarkdown('# Alpha `x`\n\n1\n\n# Beta\n2\n', { editHref: '/resident/edit' });
+  const html = renderMarkdown('# Alpha `x`\n\n1\n\n# Beta\n2\n', { editHref: '/junior/edit' });
   assert.ok(html.includes('aria-label="Edit section: Alpha x"'), html);
   assert.ok(html.includes('aria-label="Edit section: Beta"'));
 });
@@ -217,7 +217,7 @@ test('the diff says Removed and Added in words for screen readers', async () => 
   const env = testEnv();
   setBody(env, '# P\n\nold line\n');
   const id = setBody(env, '# P\n\nnew line\n');
-  const html = await (await get(env, `/resident/rev/${id}`, 'resident')).text();
+  const html = await (await get(env, `/junior/rev/${id}`, 'resident')).text();
   assert.ok(html.includes('<span class="app-sr">Removed: </span>'));
   assert.ok(html.includes('<span class="app-sr">Added: </span>'));
 });
@@ -225,10 +225,10 @@ test('the diff says Removed and Added in words for screen readers', async () => 
 test('a locked card says it is locked in words; a card the reader can open does not', async () => {
   const env = testEnv();
   const out = await (await get(env, '/')).text();
-  assert.ok(/<a href="\/resident">Junior guide<span class="app-sr"> \(locked\)<\/span><\/a>/.test(out), 'locked card');
+  assert.ok(/<a href="\/junior">Junior guide<span class="app-sr"> \(locked\)<\/span><\/a>/.test(out), 'locked card');
   assert.ok(!/href="\/leave-and-call">[^<]*<span class="app-sr">/.test(out));
   const res = await (await get(env, '/', 'resident')).text();
-  assert.ok(!/href="\/resident">[^<]*<span class="app-sr">/.test(res));
+  assert.ok(!/href="\/junior">[^<]*<span class="app-sr">/.test(res));
 });
 
 test('the read-only box on the conflict screen is named by its heading', async () => {

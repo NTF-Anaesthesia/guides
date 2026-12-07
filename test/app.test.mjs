@@ -51,7 +51,7 @@ test('padlock page: signed out gets a sign-in button back to the same page', asy
 
 test('a reader at the level gets the text, who saved it and when', async () => {
   const env = testEnv();
-  const res = await handle(req('/resident', { identity: 'resident' }), env);
+  const res = await handle(req('/junior', { identity: 'resident' }), env);
   assert.equal(res.status, 200);
   const body = await res.text();
   assert.ok(body.includes('This guide is being moved here.'));
