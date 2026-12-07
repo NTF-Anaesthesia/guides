@@ -15,5 +15,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # app-wiki (the wiki's server code) is a private repo: a read-only deploy key on it, its private half in the
+      # secret APP_WIKI_DEPLOY_KEY (NOTES.md "app-wiki"). Branches inside this repo get the secret; forks do not.
+      - uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.APP_WIKI_DEPLOY_KEY }}
+      - name: Install (app-wiki from package-lock.json)
+        run: npm ci --omit=dev --no-audit --no-fund
       - name: Repo checks
         run: if [ -f tools/check.mjs ]; then node tools/check.mjs; else echo "No tools/check.mjs yet"; fi

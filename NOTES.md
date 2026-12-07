@@ -5,6 +5,15 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - Installable web apps stay installable but are never prompted (see `AGENTS.md`). The prompt is cancelled in
   `public/app.js`, not inline, because the Content-Security-Policy allows no inline script. `public/sw.js` caches
   nothing, so locked pages are never stored on a device.
+- app-wiki (the wiki's code, private) installs with `npm ci` over SSH: GitHub Actions uses a read-only deploy key on
+  `flamingbeing/app-wiki` whose private half is the secret `APP_WIKI_DEPLOY_KEY` here (made 7 Dec 2026; to rotate:
+  ask the owner). Locally, any GitHub login with read access works
+  (`git config --global url."https://github.com/".insteadOf ssh://git@github.com/` if SSH is not set up).
+- The app shell (7 Dec 2026): `public/app.js` makes app-ui's router with app-wiki's routes and screens; the first
+  screen is the server's page (adopted), later ones are page parts (`/_part<address>`, README "Page parts"). Back is a
+  history step that keeps each screen's scroll; the screens under a save are drawn again when Back reaches them.
+  Sign in and Sign out are whole page loads (another site), so after Sign out nothing drawn for the member stays in
+  memory, and every entry Back reaches is drawn again by the server.
 - Tests: `node tools/check.mjs`. Page text in tests is invented marker text; the level matrix checks that no marker
   reaches a viewer below its page's level and that none is in `public/`, `src/`, `migrations/` or `tools/`.
 - Card summaries on the home page are shown to everyone, even for locked pages: never put guide text in a summary.
@@ -21,14 +30,14 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - When `ntf-id` fails or takes longer than 5 s, the home page and open pages are still answered as to a signed-out
   reader (never cached, with a line saying so); locked pages, history, editing and every POST answer 503.
 - HEAD runs the GET handler and drops the body; 405 answers carry `Allow`. The level matrix checks HEAD on every path.
-- Drafts (`public/app.js`): the key of a save sent sits in `guides-pending`, which the very next page reads and drops;
+- Drafts (app-wiki's screens, `prefix: 'guides'`, so the keys and drafts from before the shell carry on): the key of a save sent sits in `guides-pending`, which the very next page reads and drops;
   only if that page says "Saved." or "Nothing changed" (`data-done`) for the same page is the draft cleared, so a
   refused save keeps it and a later "Saved." never clears it. Kept through a signed-out page load so a session that
   ran out while typing loses nothing. A tap on Sign out (or "Use another Google account") only marks the tab
   (`guides-signout`); the drafts go on the first page after it with nobody signed in, so cancelling keeps them. Cleared
   when another member signs in. "Throw it away" on the brought-back note drops one; the same button then reads "Bring
-  it back" until he types or leaves the page (the copy is kept in the page, not in storage). Tested in
-  `test/script.test.mjs` (the script in a small fake browser).
+  it back" until he types or leaves the page (the copy is kept in the page, not in storage). Tested in app-wiki and
+  in `e2e/` here.
 - Two saves on different sections of a page: if the section he edited is unchanged in the newer version, his section
   goes onto it (`untouchedSection` in `src/app.js`); the same section changed or a whole-page edit is a conflict. A
   heading line that repeats in the version he opened (two "Notes" sections) is found by number, and only while the
@@ -57,7 +66,7 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   tab" and link back to the editor; the 503 page (sign-in check failed) has no Sign in link in the bar. An answer from
   ntf-id that is not `{ who, setCookie }` counts as a failed check, never as signed out; a renewed cookie that
   `Headers` refuses is skipped.
-- Page script: a signed-in page restored from the back/forward cache (Safari keeps even no-store pages) is reloaded,
+- Page script (now app-wiki's screens): a signed-in page restored from the back/forward cache (Safari keeps even no-store pages) is reloaded,
   so nothing shows after Sign out without a server check; Save while the browser says it is offline sends nothing and
   says the text is kept (a dead Wi-Fi that still claims online ends on the browser's own error page; the text is kept
   either way). No service-worker fetch handler: it would store pages on the device.

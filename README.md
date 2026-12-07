@@ -12,10 +12,26 @@ Rules for assistants and contributors: [AGENTS.md](AGENTS.md). State: [STATUS.md
 - Pages have a read level (`open`, `signedin`, `resident`, `senior`, `consultant`) and an edit level. A page's text is
   sent only after the Worker has checked the level; a reader below it gets a padlock page (403), never the text.
   Locked answers are `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`. Admins read everything.
-- Markdown is drawn to HTML by the Worker with markdown-it 14.3.3 (vendored in `src/vendor/`, raw HTML off, no
-  images) and our own link allow-list (`http`, `https`, `mailto`, `tel`, links within the site): `src/render.js`.
-- Styles come from the NTF kit (https://design.anantf.com/v1/app.css) plus `public/app.css`. The only script is
-  `public/app.js`. Files in `public/` are served without the Worker.
+- The wiki itself (pages and revisions in D1, section saves that merge onto a newer version, conflicts, history,
+  diffs, restore, Recent changes, and Markdown drawn on the server with markdown-it 14.3.3, raw HTML off, no images,
+  a link allow-list) is **app-wiki** (`flamingbeing/app-wiki`, private; installed by `npm ci` from the version in
+  `package-lock.json`). This repo keeps sign-in, levels (`src/levels.js`), HTTP (`src/http.js`), the page layout,
+  home page and padlock page (`src/views.js`) and the routes (`src/app.js`).
+- In the browser, `public/app.js` is the app shell: app-ui's router (`https://core.anawj.com/ui/<version>/`) holds
+  the screens, Back, Forward and each screen's scroll; app-wiki's screens (`https://core.anawj.com/wiki/<version>/`)
+  fetch each next screen as a **page part** the Worker draws and keep unsaved text. Both are pinned versions
+  (`src/http.js` `CORE_UI`, `CORE_WIKI`, and the two imports in `public/app.js`). The page the server draws works
+  whole without the script.
+- Styles: the NTF kit (https://design.anantf.com/v1/app.css), app-ui's `screens.css`, app-wiki's `wiki.css`, then
+  `public/app.css`. Files in `public/` are served without the Worker.
+
+## Page parts
+
+`/_part<address>` (for example `/_part/resident/history`) answers the same route as `<address>`, with the same level
+checks and headers, but only the screen's HTML: the title in `Wiki-Title`; after a save or restore an empty answer
+with `Wiki-Go: <page address>` in place of the 303; and an empty `401` where a signed-out reader would be asked to
+sign in (the shell then loads the address itself, whose padlock or sign-in page the server draws whole). The shell
+never fetches a page's own address, so a reload or a shared link always gets a whole page.
 
 ## Routes
 
@@ -34,11 +50,12 @@ with status 200 instead of 403, so the chat shows a card; the body is the same p
 
 ## Deploy
 
-- Normal route: merge to `main`. `.github/workflows/deploy.yml` runs the unit tests (`node tools/check.mjs`) and
-  deploys only if they pass. No other branch deploys.
+- Normal route: merge to `main`. `.github/workflows/deploy.yml` installs app-wiki (`npm ci`, with the read-only
+  deploy key in the secret `APP_WIKI_DEPLOY_KEY`), runs the unit tests (`node tools/check.mjs`) and deploys only if
+  they pass. No other branch deploys.
 - New table or column: apply the migration first (`npx wrangler d1 migrations apply guides --remote`).
 - By hand, for an urgent fix or rollback when GitHub is slow or red: from a checkout of the version you want, with a
-  Cloudflare token for the account, run `npx wrangler@4 deploy`. To go back to an earlier upload without a checkout:
+  Cloudflare token for the account and read access to app-wiki, run `npm ci` then `npx wrangler@4 deploy`. To go back to an earlier upload without a checkout:
   `npx wrangler@4 versions list`, then `npx wrangler@4 rollback <version-id>`. Push the same code to `main`
   afterwards, or the next merge deploys over it.
 - After any deploy: `TEST_DOOR_SECRET=... node tools/live-check.mjs`, and read the Deploy run's log for
