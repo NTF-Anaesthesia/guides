@@ -153,15 +153,16 @@ test('while a slow part loads, the empty screen shows core\'s loading ring, spin
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue(); });
-  const ring = await page.evaluate(() => new Promise((done) => {
-    document.querySelector('#main > .ui-screen.is-top a[href="/baby-mo"]').click();
-    setTimeout(() => {
-      const s = document.querySelector('#main > .ui-screen.is-busy');
-      const st = s && getComputedStyle(s, '::before');
-      done(st && { empty: !s.textContent.trim(), content: st.content, style: st.borderTopStyle, width: st.borderTopWidth,
-        two: st.borderTopColor !== st.borderLeftColor, spin: /spin/.test(st.animationName), shown: Number(st.opacity) > 0 });
-    }, 700);
-  }));
+  await page.evaluate(() => document.querySelector('#main > .ui-screen.is-top a[href="/baby-mo"]').click());
+  // the router waits a moment for the part (the screen busy but hidden), then slides it in still busy
+  await page.waitForFunction(() => document.querySelector('#main > .ui-screen.is-busy:not([hidden])')?.getBoundingClientRect().height);
+  await page.waitForTimeout(400);   // the ring fades in after a beat
+  const ring = await page.evaluate(() => {
+    const s = document.querySelector('#main > .ui-screen.is-busy');
+    const st = s && getComputedStyle(s, '::before');
+    return st && { empty: !s.textContent.trim(), content: st.content, style: st.borderTopStyle, width: st.borderTopWidth,
+      two: st.borderTopColor !== st.borderLeftColor, spin: /spin/.test(st.animationName), shown: Number(st.opacity) > 0 };
+  });
   expect(ring).toEqual({ empty: true, content: '""', style: 'solid', width: '3px', two: true, spin: true, shown: true });
   await expect(top(page)).toContainText('Old second text');
   await settled(page);
