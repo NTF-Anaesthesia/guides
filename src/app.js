@@ -138,9 +138,10 @@ async function answer(request, env) {
 // Everything the Worker answers to someone signed out. A part is an empty 401: the shell then loads the address itself,
 // and gets the sign-in view, which brings him back to that address.
 function signedOut(ctx) {
-  if (ctx.part) return html('', { status: 401 });
+  const cookies = [ctx.setCookie];
+  if (ctx.part) return html('', { status: 401, cookies });
   const read = ctx.request.method === 'GET' || ctx.request.method === 'HEAD';
-  return html(signInView(ctx, { kept: keptNote(ctx).trim() }), { status: read ? 200 : 403 });
+  return html(signInView(ctx, { kept: keptNote(ctx).trim() }), { status: read ? 200 : 403, cookies });
 }
 
 // A retired page. For a part, a 401 naming where to go makes app-wiki's screens load that address whole.
