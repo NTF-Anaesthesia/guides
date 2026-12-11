@@ -298,7 +298,7 @@ test('Recent changes lists only pages the reader may read', async () => {
   const as = async (identity) => (await handle(req('/changes', { identity }), env));
   assert.equal((await as('signedout')).status, 403);
   const senior = await (await as('senior')).text();
-  assert.ok(senior.includes('Junior guide'));
+  assert.ok(senior.includes('NTFGH Anaesthesia Duties'));
   assert.ok(!senior.includes('AC guide'));
   assert.ok(!senior.includes('ZZACNOTE'));
   const consultant = await (await as('consultant')).text();

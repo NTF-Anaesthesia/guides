@@ -14,7 +14,7 @@ test('home: six cards, four with a padlock and Sign in with Google when signed o
   assert.equal(cards(body), 6);
   assert.equal((body.match(/is-locked/g) || []).length, 4);
   assert.equal((body.match(/Sign in with Google/g) || []).length, 4);
-  for (const t of ['Leave and call requests', 'Baby MO', 'New MO guide', 'Junior guide', 'Senior resident guide', 'AC guide']) assert.ok(body.includes(t), t);
+  for (const t of ['Leave and call requests', 'Baby MO', 'New MO Onboarding', 'NTFGH Anaesthesia Duties', 'Senior resident guide', 'AC guide']) assert.ok(body.includes(t), t);
   assert.ok(body.includes('href="https://mo.anantf.com/guide/"'));
   assert.ok(body.includes('href="https://mo.anantf.com/test/"'));
   assert.ok(body.includes('https://id.anantf.com/signin?return=https%3A%2F%2Fguides.anantf.com%2F'));
