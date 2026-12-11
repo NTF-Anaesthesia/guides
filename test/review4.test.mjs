@@ -23,21 +23,6 @@ const currentBody = (env, slug = 'junior') => env.DB.raw.prepare('SELECT r.id, r
 const saveSection = (env, base, section, body, who = 'resident') =>
   post(env, `/junior/edit?section=${section}`, who, { body, section: String(section), base_rev: String(base), action: 'save' });
 
-// --- K1: locked cards sign in back to their own guide -------------------------------------------------------------
-
-test('each locked card on the home page signs in back to that guide, not to the home page', async () => {
-  const env = testEnv();
-  const html = await (await get(env, '/')).text();
-  for (const slug of ['junior', 'senior-resident', 'ac']) {
-    const card = html.slice(html.indexOf(`href="/${slug}"`));
-    const link = unamp(card.match(/href="(https:\/\/id\.anantf\.com\/signin\?return=[^"]+)"/)[1]);
-    assert.equal(new URL(link).searchParams.get('return'), `https://guides.anantf.com/${slug}`, slug);
-  }
-  // The bar's own Sign in still returns to the home page.
-  const bar = unamp(html.match(/class="app-bar-btn" href="([^"]+)"[^>]*>Sign in</)[1]);
-  assert.equal(new URL(bar).searchParams.get('return'), 'https://guides.anantf.com/');
-});
-
 // --- Return addresses echo only what the site reads --------------------------------------------------------------
 
 test('sign-in and sign-out return addresses keep only section and before, and only as numbers', async () => {
@@ -46,7 +31,7 @@ test('sign-in and sign-out return addresses keep only section and before, and on
     ['/leave-and-call?q=ZZECHO', 'signedout', 'https://guides.anantf.com/leave-and-call'],
     ['/leave-and-call?q=ZZECHO', 'resident', 'https://guides.anantf.com/leave-and-call'],
     ['/junior/edit?section=2&q=ZZECHO', 'signedout', 'https://guides.anantf.com/junior/edit?section=2'],
-    ['/junior/edit?section=ZZECHO', 'signedout', null], // 404 page; the odd value is not echoed either
+    ['/junior/edit?section=ZZECHO', 'signedout', 'https://guides.anantf.com/junior/edit'], // the odd value is not echoed
     ['/junior/history?before=7&x=ZZECHO', 'signedout', 'https://guides.anantf.com/junior/history?before=7'],
   ];
   for (const [path, who, want] of cases) {
@@ -162,8 +147,8 @@ test('an unexpected answer from the sign-in service is a failed check, not "sign
     const locked = await get(env, '/junior', 'resident');
     assert.equal(locked.status, 503, JSON.stringify(odd));
     const open = await get(env, '/leave-and-call', 'resident');
-    assert.equal(open.status, 200);
-    assert.equal(open.headers.get('Cache-Control'), 'private, no-store, no-transform', 'never cached as a signed-out page');
+    assert.equal(open.status, 503);
+    assert.equal(open.headers.get('Cache-Control'), 'private, no-store, no-transform', 'never cached');
   }
 });
 

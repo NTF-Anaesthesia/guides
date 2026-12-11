@@ -158,63 +158,31 @@ test('a failed or refused Restore says nothing was restored, not that his text i
   assert.match(await save.text(), /Nothing was saved\. Your text is kept in this tab/);
 });
 
-// --- Link previews of locked guides ---------------------------------------------------------------------------------
+// --- Link previews and shared computers ----------------------------------------------------------------------------
 
 const CRAWLERS = ['facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'WhatsApp/2.23.20.0 A', 'TelegramBot (like TwitterBot)', 'Mozilla/5.0 (compatible; Discordbot/2.0)'];
 
-test('a link-preview bot gets the padlock page with 200, private, noindex, a members-only line and no page text', async () => {
+test('a link-preview bot gets what any signed-out visitor gets: private, noindex, nothing from the page', async () => {
   const env = testEnv();
   setBody(env, '# A\n\nZZSECRET\n');
+  env.DB.raw.prepare("UPDATE pages SET title = 'ZZTITLE', summary = 'ZZSUMMARY' WHERE slug = 'junior'").run();
+  const plain = await (await get(env, '/junior')).text();
   for (const ua of CRAWLERS) {
     const res = await get(env, '/junior', 'signedout', { 'User-Agent': ua });
     assert.equal(res.status, 200, ua);
     assert.equal(res.headers.get('Cache-Control'), PRIVATE);
     assert.equal(res.headers.get('X-Robots-Tag'), 'noindex');
     const html = await res.text();
-    assert.ok(!html.includes('ZZSECRET'), 'no page text');
-    assert.ok(!html.includes('guide-text'), 'no article');
-    assert.match(html, /property="og:description" content="Members only[^"]*sign in/);
+    assert.equal(html, plain, ua);
+    assert.ok(!/ZZ(SECRET|TITLE|SUMMARY)/.test(html));
   }
-  // A browser still gets 403, and so does a bot with a session cookie below the level.
-  assert.equal((await get(env, '/junior', 'signedout', { 'User-Agent': 'Mozilla/5.0 (iPhone) Safari/604.1' })).status, 403);
-  assert.equal((await get(env, '/junior', 'none', { 'User-Agent': CRAWLERS[0] })).status, 403);
-  // A crawler-looking browser that is signed in at the level reads as usual.
-  const member = await get(env, '/junior', 'resident', { 'User-Agent': CRAWLERS[1] });
-  assert.equal(member.status, 200);
-  assert.ok((await member.text()).includes('ZZSECRET'));
-  // Other locked routes are unchanged for bots.
-  assert.equal((await get(env, '/junior/history', 'signedout', { 'User-Agent': CRAWLERS[0] })).status, 403);
-  assert.equal((await get(env, '/junior/edit', 'signedout', { 'User-Agent': CRAWLERS[0] })).status, 403);
 });
 
-test('every locked padlock has the neutral description, never the card summary', async () => {
+test('the sign-in view says how long a sign-in lasts on a shared computer; a member is not told', async () => {
   const env = testEnv();
-  env.DB.raw.prepare("UPDATE pages SET summary = 'ZZSUMMARY' WHERE slug = 'junior'").run();
-  const html = await (await get(env, '/junior')).text();
-  assert.ok(!html.includes('content="ZZSUMMARY"'));
-  assert.match(html, /name="description" content="Members only/);
-});
-
-// --- Shared computers -----------------------------------------------------------------------------------------------
-
-test('the signed-out padlock and home page say how long a sign-in lasts on a shared computer', async () => {
-  const env = testEnv();
-  const pad = await (await get(env, '/junior')).text();
-  assert.match(pad, /shared computer.*Sign out/);
-  assert.match(pad, /until you tap Sign out/);
-  const home = await (await get(env, '/')).text();
-  assert.match(home, /shared computer.*until you tap Sign out/);
-  const signedIn = await (await get(env, '/', 'resident')).text();
-  assert.doesNotMatch(signedIn, /shared computer/);
-  // Sign out ends only the anantf session; the Google account stays signed in in that browser.
-  const google = 'Sign out of Google too if you used your own Google account.';
-  const count = (html) => html.split(google).length - 1;
-  assert.equal(count(pad), 1);
-  assert.equal(count(home), 1);
-  assert.match(pad, /until you tap Sign out\. Sign out of Google too if you used your own Google account\.<\/p>/);
-  assert.match(home, /until you tap Sign out\. Sign out of Google too if you used your own Google account\.<\/p>/);
-  assert.equal(count(signedIn), 0);
-  assert.doesNotMatch(signedIn, /Sign out of Google/);
+  const out = await (await get(env, '/junior')).text();
+  assert.match(out, /shared computer.*until you tap Sign out\. Sign out of Google too if you used your own Google account\.<\/p>/);
+  assert.doesNotMatch(await (await get(env, '/', 'resident')).text(), /shared computer|Sign out of Google/);
 });
 
 // --- Back to the top of a long guide --------------------------------------------------------------------------------

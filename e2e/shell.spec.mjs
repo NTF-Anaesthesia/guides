@@ -4,6 +4,7 @@
 import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same } from './helpers.mjs';
 
 test('the shell starts on the server-drawn page and opens the next guide as a screen, no page load', async ({ page }) => {
+  await signIn(page);
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await mark(page);
@@ -17,6 +18,7 @@ test('the shell starts on the server-drawn page and opens the next guide as a sc
 
 test('Back from a guide returns to the home page where it was scrolled, and drops the guide\'s screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 300 });
+  await signIn(page);
   await page.goto('/');
   await scrollTo(page, 120);
   const at = await scrollY(page);
@@ -78,34 +80,35 @@ test('a cold deep link walks up its trail with Back: version, history, guide, ho
 
 test('Save lands on the guide with the new text, in the same document', async ({ page }) => {
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await mark(page);
-  await tap(page, 'a[href^="/baby-mo/edit"]');
+  await tap(page, 'a[href^="/ac/edit"]');
   await expect(top(page).locator('textarea')).toBeVisible();
-  await expect(page.locator('#bar-back'), 'Back is named after the guide underneath').toHaveText('Baby MO');
+  await expect(page.locator('#bar-back'), 'Back is named after the guide underneath').toHaveText('AC guide');
   await top(page).locator('textarea').fill('## First\n\nNew made-up text.');
   await top(page).locator('button[value="save"]').click();
   await expect(top(page)).toContainText('Saved.');
   await expect(top(page)).toContainText('New made-up text.');
-  await expect(page).toHaveURL(/\/baby-mo(#[a-z0-9-]*)?$/);
+  await expect(page).toHaveURL(/\/ac(#[a-z0-9-]*)?$/);
   expect(await same(page)).toBe(true);
 });
 
-test('a locked guide sends a signed-out reader to its padlock page, showing none of its text', async ({ page }) => {
+test('a locked guide sends a member below the level to its padlock page, showing none of its text', async ({ page }) => {
+  await signIn(page, 'none');
   await page.goto('/');
-  await tap(page, 'a[href="/resident"]');
-  await expect(page).toHaveURL(/\/resident$/);
-  await expect(page.locator('#main')).toContainText('Sign in with Google');
+  await tap(page, 'a[href="/junior"]');
+  await expect(page).toHaveURL(/\/junior$/);
+  await expect(page.locator('#main')).toContainText('Use another Google account');
   expect(await page.content()).not.toContain('ZQXLOCKEDTEXT');
 });
 
 test('locked guide, then Sign out, then Back: none of its text shows', async ({ page }) => {
   await signIn(page, 'resident');
   await page.goto('/');
-  await tap(page, 'a[href="/resident"]');
+  await tap(page, 'a[href="/junior"]');
   await expect(top(page)).toContainText('ZQXLOCKEDTEXT');
   await page.evaluate(() => document.getElementById('bar-account').click());
-  await expect(page.locator('#bar-account')).toHaveText('Sign in');
+  await expect(page.locator('#signin')).toBeVisible();
   expect(await page.content()).not.toContain('ZQXLOCKEDTEXT');
   // Back through every entry: the signed-out page's own trail (home), then the entries of the signed-in visit
   // (the guide, home). None may show the text: each is drawn again by the server for nobody signed in.
@@ -117,13 +120,14 @@ test('locked guide, then Sign out, then Back: none of its text shows', async ({ 
     seen.push(new URL(page.url()).pathname);
     expect(await page.content(), `after Back ${i + 1} at ${page.url()}`).not.toContain('ZQXLOCKEDTEXT');
   }
-  expect(seen, 'Back reached the signed-in visit\'s guide entry').toContain('/resident');
+  expect(seen, 'Back reached the signed-in visit\'s guide entry').toContain('/junior');
 });
 
 test('a screen sliding in while its part loads covers the whole window, not just the top of it', async ({ page }) => {
   // The next screen fills in when its part arrives; on a slow network it slid in empty at 60vh (app-ui's screens.css
   // before rc.152), so the page underneath showed below it. Since rc.151 the router waits a moment for the part, then
   // slides the screen in anyway, busy: every frame from the tap until the part arrives, a new screen that shows is full height.
+  await signIn(page);
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
@@ -150,10 +154,11 @@ test('a screen sliding in while its part loads covers the whole window, not just
 test('while a slow part loads, the empty screen shows core\'s loading ring, spinning', async ({ page }) => {
   // guides links app-ui's screens.css alone (no theme.css or ui.css): before rc.153 the ring's border read --text, which
   // only theme.css sets, so the whole border dropped (style none) and nothing showed; its keyframes were in ui.css.
+  await signIn(page);
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await page.route('**/_part/**', async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue(); });
-  await page.evaluate(() => document.querySelector('#main > .ui-screen.is-top a[href="/baby-mo"]').click());
+  await page.evaluate(() => document.querySelector('#main > .ui-screen.is-top a[href="/ac"]').click());
   // the router waits a moment for the part (the screen busy but hidden), then slides it in still busy
   await page.waitForFunction(() => document.querySelector('#main > .ui-screen.is-busy:not([hidden])')?.getBoundingClientRect().height);
   await page.waitForTimeout(400);   // the ring fades in after a beat
@@ -171,10 +176,11 @@ test('while a slow part loads, the empty screen shows core\'s loading ring, spin
 test('a short screen sliding away (Back) covers the whole window while it slides', async ({ page }) => {
   // Back from a short guide: the screen leaving slid as a 60vh box, the page under it showing below; core fills the
   // window for a screen sliding away since rc.154 (guides kept its own rule for it until then).
+  await signIn(page);
   await page.goto('/');
   await expect(top(page)).toContainText('Leave and call requests');
   await page.evaluate(() => scrollTo(0, 300));
-  await page.evaluate(() => document.querySelector('#main > .ui-screen.is-top a[href="/baby-mo"]').click());
+  await page.evaluate(() => document.querySelector('#main > .ui-screen.is-top a[href="/ac"]').click());
   await expect(top(page)).toContainText('Old second text');
   await settled(page);
   const o = await page.evaluate(() => new Promise((done) => {

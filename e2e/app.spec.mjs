@@ -3,6 +3,7 @@
 import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same, otherSave } from './helpers.mjs';
 
 test('Settings opens from the bar as a screen (core\'s About rows), and Back returns to the guide where it was', async ({ page }) => {
+  await signIn(page);
   await page.goto('/leave-and-call');
   await scrollTo(page, 900);
   await mark(page);
@@ -22,6 +23,7 @@ test('Settings opens from the bar as a screen (core\'s About rows), and Back ret
 });
 
 test('Settings loaded cold (a reload, a shared link) is filled in too, and Back goes to the home page', async ({ page }) => {
+  await signIn(page);
   await page.goto('/settings');
   await expect(top(page).locator('.ui-settings')).toContainText('Version');
   await expect(page.locator('#bar-back')).toHaveText('Guides');
@@ -36,6 +38,7 @@ test('Settings loaded cold (a reload, a shared link) is filled in too, and Back 
 // page reloads by itself once that loses nothing.
 const version = (page) => top(page).locator('.ui-version .ui-setting-value');
 test('update prompt: Settings shows the installed version; Check for updates finds a deploy and the page reloads to it', async ({ page }) => {
+  await signIn(page);
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.goto('/settings');
@@ -60,7 +63,7 @@ test('update prompt: with unsaved text in the editor the reload waits; it happen
     });
   });
   await signIn(page);
-  await page.goto('/baby-mo/edit');
+  await page.goto('/ac/edit');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await top(page).locator('textarea').fill('## First\n\nTyped while a deploy lands.');
   await mark(page);
@@ -111,6 +114,7 @@ test.describe('installed on an iPhone', () => {
   }
   test('the edge swipe goes back to the home page where it was scrolled, the guide following the finger', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 300 });
+    await signIn(page);
     await page.goto('/');
     await scrollTo(page, 120);
     const at = await scrollY(page);
@@ -130,14 +134,14 @@ test.describe('installed on an iPhone', () => {
 test('Preview is drawn in place, down at the preview; Save after it lands on the guide', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 });
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await mark(page);
-  await tap(page, 'a[href^="/baby-mo/edit"]');
+  await tap(page, 'a[href^="/ac/edit"]');
   await top(page).locator('textarea').fill('## First\n\nA **previewed** made-up line.');
   await top(page).locator('button[value="preview"]').click();
   await expect(top(page).locator('#preview')).toContainText('A previewed made-up line.');
   await expect(top(page).locator('#preview strong')).toHaveText('previewed');
-  await expect(page).toHaveURL(/\/baby-mo\/edit(\?section=\d+)?$/);
+  await expect(page).toHaveURL(/\/ac\/edit(\?section=\d+)?$/);
   expect(await same(page)).toBe(true);
   await expect(screens(page)).toHaveCount(2);
   // down to the preview: its top at the top of the window, or as far as the page scrolls
@@ -149,41 +153,41 @@ test('Preview is drawn in place, down at the preview; Save after it lands on the
   await expect(top(page).locator('textarea')).toHaveValue('## First\n\nA **previewed** made-up line.');
   await top(page).locator('button[value="save"]').click();
   await expect(top(page)).toContainText('Saved.');
-  await expect(page).toHaveURL(/\/baby-mo(#[a-z0-9-]*)?$/);
+  await expect(page).toHaveURL(/\/ac(#[a-z0-9-]*)?$/);
   expect(await same(page)).toBe(true);
 });
 
 test('a conflict is drawn in place with his text kept; Back from it returns to the guide', async ({ page }) => {
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await mark(page);
-  await tap(page, 'a[href^="/baby-mo/edit"]');
+  await tap(page, 'a[href^="/ac/edit"]');
   await top(page).locator('textarea').fill('## First\n\nMy made-up change ZZMINE.');
-  expect((await otherSave(page, 'baby-mo', '## First\n\nTheir made-up change.\n\n## Second\n\nOld second text.')).status()).toBe(200);
+  expect((await otherSave(page, 'ac', '## First\n\nTheir made-up change.\n\n## Second\n\nOld second text.')).status()).toBe(200);
   await top(page).locator('button[value="save"]').click();
   await expect(top(page)).toContainText('after you opened it. Nothing was overwritten.');
   expect(await top(page).locator('textarea[name="body"]').inputValue()).toContain('ZZMINE');
   await expect(top(page).locator('.guide-draft-note'), 'his own text, handed back by the server: not "brought back"').toBeHidden();
-  await expect(page).toHaveURL(/\/baby-mo\/edit(\?section=\d+)?$/);
+  await expect(page).toHaveURL(/\/ac\/edit(\?section=\d+)?$/);
   expect(await same(page)).toBe(true);
   expect(await scrollY(page), 'a conflict is read from its top').toBe(0);
   await barBack(page);
-  await expect(page).toHaveURL(/\/baby-mo$/);
+  await expect(page).toHaveURL(/\/ac$/);
   await expect(top(page)).toContainText('Their made-up change.');
 });
 
 // Every kind of screen, loaded whole and opened in the shell, under the Worker's own headers (CSP and all): the
 // fixture fails the test on any CSP violation or page error. Signed in as a consultant (every screen there is) and
-// signed out (padlock, sign-in and not-found pages).
+// signed out (the sign-in view, whatever the address).
 test('every screen, loaded whole and as a part, under the real headers: zero CSP violations', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/leave-and-call/history');
-  const signedOut = ['/', '/leave-and-call', '/resident', '/changes', '/leave-and-call/history', '/settings', '/no-such-page', '/leave-and-call/edit'];
+  const signedOut = ['/', '/leave-and-call', '/junior', '/changes', '/leave-and-call/history', '/settings', '/no-such-page', '/leave-and-call/edit'];
   await signIn(page);
   await page.goto('/leave-and-call/history');
   const rev = await page.locator('#main a[href*="/rev/"]').first().getAttribute('href');
-  const signedIn = ['/', '/leave-and-call', '/resident', '/ac', '/changes', '/settings', '/leave-and-call/history', rev,
-    `${rev}/restore`, '/baby-mo/edit', '/baby-mo/edit?section=1', '/no-such-page'];
+  const signedIn = ['/', '/leave-and-call', '/junior', '/ac', '/changes', '/settings', '/leave-and-call/history', rev,
+    `${rev}/restore`, '/ac/edit', '/ac/edit?section=1', '/no-such-page'];
   const seen = [];
   for (const url of signedIn) {
     await page.goto(url);
@@ -196,16 +200,16 @@ test('every screen, loaded whole and as a part, under the real headers: zero CSP
     await expect(top(page)).not.toBeEmpty();
     seen.push(url);
   }
-  await page.goto('/baby-mo/edit');
+  await page.goto('/ac/edit');
   await top(page).locator('button[value="preview"]').click();
   await expect(top(page).locator('#preview')).toBeVisible();
-  await otherSave(page, 'baby-mo', 'A made-up other save.');
+  await otherSave(page, 'ac', 'A made-up other save.');
   await top(page).locator('button[value="save"]').click();
   await expect(top(page).locator('.guide-error, .guide-conflict').first()).toBeVisible();
   await page.context().clearCookies();
   for (const url of signedOut) {
     await page.goto(url);
-    await expect(top(page)).not.toBeEmpty();
+    await expect(page.locator('#signin')).toBeVisible();
   }
   expect(seen.length).toBe(signedIn.length);
 });

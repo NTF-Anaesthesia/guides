@@ -1,6 +1,7 @@
 // guides: request handling. Kept free of `cloudflare:workers` so the tests run under plain Node; src/index.js wires it.
-// Every route that can show page text checks the page's read level first (levels.js), and answers for locked pages
-// or signed-in viewers are `private, no-store`.
+// Sign-in first: nobody signed out gets anything the Worker draws except the one sign-in view, the same for every
+// address (so nothing says which pages exist). Past that gate, every route that can show page text checks the page's
+// read level (levels.js). Every answer is `private, no-store`.
 
 import { createWiki, parseSection, renderInline, renderMarkdown, MAX_BODY_BYTES } from 'app-wiki';
 import { canEdit, canRead, canSeeHistory, isLocked, isMember, readableLevels } from './levels.js';
@@ -8,7 +9,7 @@ import { gzipped, hasSessionCookie, html, redirect } from './http.js';
 import { partHeaders } from 'app-wiki';
 import {
   changesView, conflictView, editView, historyView, homeView, lockedView, messageView, pageView,
-  restoreView, revisionView, settingsView, signInUrl,
+  restoreView, revisionView, settingsView, signInView,
 } from './views.js';
 
 export { MAX_BODY_BYTES };
@@ -20,8 +21,10 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const RESERVED = new Set(['changes', 'settings']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
-// Routes that may still be answered, as to a signed-out reader, when the sign-in check fails: open pages only.
-const READ_WITHOUT_ID = new Set(['home', 'page', 'settings']);
+// Pages taken off the site: no card, no line in Recent changes, and every address of theirs sends a signed-in member to
+// the page that replaced them (anyone who is not a member goes home). The page and its history stay in the database:
+// deleting the entry here brings it back.
+const RETIRED = new Map([['baby-mo', 'new-mo']]);
 
 const slugOf = (s) => (SLUG.test(s) && !RESERVED.has(s) ? s : null);
 const pagePath = (re) => (p) => {
@@ -99,8 +102,15 @@ async function answer(request, env) {
     request,
     who: null,
     setCookie: null,
-    idDown: false, // the sign-in check failed; open pages are answered as to a signed-out reader, never cached
   };
+  // The gate comes before the route table: signed out, a real page, a made-up address and a wrong method look alike.
+  try {
+    ({ who: ctx.who, setCookie: ctx.setCookie } = await identify(request, env));
+  } catch (e) {
+    console.error('guides: session check failed', e && e.message);
+    return idDownView(ctx);
+  }
+  if (!ctx.who) return signedOut(ctx);
   let found = null;
   let params = null;
   let pathKnown = false;
@@ -116,13 +126,7 @@ async function answer(request, env) {
     res.headers.set('Allow', allowed(url.pathname));
     return res;
   }
-  try {
-    ({ who: ctx.who, setCookie: ctx.setCookie } = await identify(request, env));
-  } catch (e) {
-    console.error('guides: session check failed', e && e.message);
-    if (!READ_WITHOUT_ID.has(found.name)) return idDownView(ctx);
-    ctx.idDown = true;
-  }
+  if (params.slug && RETIRED.has(params.slug)) return retired(ctx, RETIRED.get(params.slug));
   try {
     return await found.handler(ctx, env, params);
   } catch (e) {
@@ -131,28 +135,41 @@ async function answer(request, env) {
   }
 }
 
+// Everything the Worker answers to someone signed out. A part is an empty 401: the shell then loads the address itself,
+// and gets the sign-in view, which brings him back to that address.
+function signedOut(ctx) {
+  const cookies = [ctx.setCookie];
+  if (ctx.part) return html('', { status: 401, cookies });
+  const read = ctx.request.method === 'GET' || ctx.request.method === 'HEAD';
+  return html(signInView(ctx, { kept: keptNote(ctx).trim() }), { status: read ? 200 : 403, cookies });
+}
+
+// A retired page. For a part, a 401 naming where to go makes app-wiki's screens load that address whole.
+function retired(ctx, successor) {
+  const to = `${ctx.origin}${isMember(ctx.who) ? `/${successor}` : '/'}`;
+  const res = ctx.part ? html('', { status: 401 }) : redirect(to, ctx.request.method === 'POST' ? 303 : 302);
+  if (ctx.part) res.headers.set('Wiki-Sign-In', to);
+  if (ctx.setCookie) res.headers.append('Set-Cookie', ctx.setCookie);
+  return res;
+}
+
 function reply(ctx, body, opts = {}) {
-  const o = { cookies: [ctx.setCookie], ...opts, ...(ctx.idDown ? { private: true } : {}) };
-  if (!ctx.part) return html(body, o);
-  // A part where a signed-out reader is asked to sign in (a locked page, editing, history, Recent changes): nothing
-  // drawn, 401; the shell loads the address whole and the server draws that page.
-  if (!ctx.who && !ctx.idDown && !ctx.idFailed && o.status === 403) return html('', { ...o, status: 401, private: true });
-  const res = html(body, o);
-  for (const [k, v] of Object.entries(partHeaders({ title: ctx.view?.title || '' }))) res.headers.set(k, v);
+  const res = html(body, { cookies: [ctx.setCookie], ...opts });
+  if (ctx.part) for (const [k, v] of Object.entries(partHeaders({ title: ctx.view?.title || '' }))) res.headers.set(k, v);
   return res;
 }
 
 // After a save or a restore: a 303 to the page, or for a part an empty answer whose Wiki-Go is that address.
 function landAt(ctx, location) {
   if (!ctx.part) return redirect(location, 303);
-  const res = html('', { cookies: [ctx.setCookie], private: true });
+  const res = html('', { cookies: [ctx.setCookie] });
   const u = new URL(location);
   res.headers.set('Wiki-Go', u.pathname + u.search + u.hash);
   return res;
 }
 
 function idDownView(ctx) {
-  ctx.idFailed = true; // no Sign in link in the bar: he may well be signed in
+  ctx.idFailed = true; // he may well be signed in: no sign-in button
   return reply(ctx, messageView(ctx, 'Try again', `The sign-in check did not answer. Please try again in a minute.${keptNote(ctx)}`, editLink(ctx)), { status: 503 });
 }
 
@@ -170,12 +187,6 @@ function keptNote(ctx) {
 // wrangler.jsonc. Reading, the editor and Preview stay open to bots either way (the live check needs them).
 const botBlocked = (ctx, env) => !!(ctx.who && ctx.who.bot) && String(env.BOT_WRITES || '').trim().toLowerCase() !== 'on';
 
-// Link-preview fetchers (WhatsApp, Telegram, Facebook, iMessage, Slack, Discord, LinkedIn, X, Teams). They get the
-// padlock page with 200 instead of 403 so the chat shows a card; the body is the same padlock, still private and
-// noindex, so a made-up user agent gains nothing.
-const PREVIEW_BOT = /facebookexternalhit|facebookcatalog|WhatsApp\/|TelegramBot|Twitterbot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|redditbot|Applebot/i;
-const previewBot = (ctx) => ctx.request.method !== 'POST' && !hasSessionCookie(ctx.request.headers.get('Cookie'))
-  && PREVIEW_BOT.test(ctx.request.headers.get('User-Agent') || '');
 // Back to the edit page of a failed Save (the form's own address, which carries the section).
 function editLink(ctx) {
   if (ctx.request.method !== 'POST') return null;
@@ -185,14 +196,10 @@ function editLink(ctx) {
   return { href: `/${m[1]}/edit${s === null || Number.isNaN(s) ? '' : `?section=${s}`}`, label: 'Back to the editor' };
 }
 
-// The notice after a save or restore (the page script clears the saved draft when it sees data-slug on it). Only for
-// someone signed in: a save needs a member, so on anyone else's screen the address was copied or carried over.
-function noticeOf(ctx) {
-  if (!ctx.who) return {};
-  return {
-    saved: ctx.query.has('saved'), restored: ctx.query.has('restored'), unchanged: ctx.query.has('unchanged'),
-  };
-}
+// The notice after a save or restore (the page script clears the saved draft when it sees data-slug on it).
+const noticeOf = (ctx) => ({
+  saved: ctx.query.has('saved'), restored: ctx.query.has('restored'), unchanged: ctx.query.has('unchanged'),
+});
 
 // Where a page is shown: the home intro is the page `home`, shown at /.
 const pageUrl = (ctx, meta, query = '') => `${ctx.origin}/${meta.slug === 'home' ? '' : meta.slug}${query}`;
@@ -203,29 +210,23 @@ const W = (ctx, env) => ({ db: env.DB, who: ctx.who, botWrites: env.BOT_WRITES }
 async function home(ctx, env) {
   const { intro, cards } = await wiki.home(W(ctx, env));
   const body = homeView(ctx, {
-    intro, cards, renderInline, renderMarkdown, canRead: (p) => p.readable, ...noticeOf(ctx),
+    intro, cards: cards.filter((p) => !RETIRED.has(p.slug)), renderInline, renderMarkdown, canRead: (p) => p.readable, ...noticeOf(ctx),
   });
-  return reply(ctx, body, { private: !!ctx.who });
+  return reply(ctx, body);
 }
 
 // Draws the answer for notFound / locked / refused results.
 function refusal(ctx, r) {
   if (r.kind === 'notFound' && r.what === 'page') return reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
-  if (r.kind === 'locked') {
-    if (ctx.idDown) return idDownView(ctx);
-    const status = !ctx.who && ctx.route === 'page' && previewBot(ctx) ? 200 : 403;
-    return reply(ctx, lockedView(ctx, { page: r.page, kept: keptNote(ctx).trim() }), { status, private: true });
-  }
-  if (r.kind === 'refused' && r.need === 'edit') return notAllowed(ctx, r.page, editRefusal(ctx, r.page));
-  if (r.kind === 'refused' && r.need === 'history') return notAllowed(ctx, r.page, historyRefusal(ctx));
+  if (r.kind === 'locked') return reply(ctx, lockedView(ctx, { page: r.page, kept: keptNote(ctx).trim() }), { status: 403 });
+  if (r.kind === 'refused' && r.need === 'edit') return notAllowed(ctx, r.page, editRefusal(r.page));
+  if (r.kind === 'refused' && r.need === 'history') return notAllowed(ctx, r.page, HISTORY_REFUSAL);
   if (r.kind === 'notFound' && r.what === 'revision') return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.', { href: `/${r.page.slug}/history`, label: 'History' }), { status: 404 });
   return null;
 }
 
 function notAllowed(ctx, meta, text) {
-  const link = ctx.who
-    ? { href: `/${meta.slug}`, label: meta.title }
-    : { href: signInUrl(ctx), label: 'Sign in with Google', primary: true };
+  const link = { href: `/${meta.slug}`, label: meta.title };
   return reply(ctx, messageView(ctx, 'Not allowed', `${text}${keptNote(ctx)}`, link), { status: 403 });
 }
 
@@ -234,7 +235,7 @@ async function page(ctx, env, { slug }) {
   const r = await wiki.page(W(ctx, env), slug);
   if (r.kind !== 'ok') return refusal(ctx, r);
   const body = pageView(ctx, { page: r.page, rev: r.rev, renderMarkdown, editable: r.editable, history: r.history, ...noticeOf(ctx) });
-  return reply(ctx, body, { private: isLocked(r.page) || !!ctx.who });
+  return reply(ctx, body);
 }
 
 async function edit(ctx, env, { slug }) {
@@ -248,12 +249,9 @@ async function edit(ctx, env, { slug }) {
   return reply(ctx, editView(ctx, { page: r.page, text: r.text, section: r.section, baseRev: r.baseRev, note: '', anchor: r.anchor }));
 }
 
-function historyRefusal(ctx) {
-  return ctx.who ? 'The history is for members (MOPEX or above). Any member can add you.' : 'Sign in to see the history.';
-}
+const HISTORY_REFUSAL = 'The history is for members (MOPEX or above). Any member can add you.';
 
-function editRefusal(ctx, meta) {
-  if (!ctx.who) return 'Sign in to edit this page.';
+function editRefusal(meta) {
   return isLocked(meta)
     ? 'You can read this guide but not edit it.'
     : 'Open pages are edited by consultants and admins.';
@@ -357,17 +355,14 @@ async function restore(ctx, env, { slug, rev: id }) {
 
 async function changes(ctx, env) {
   const r = await wiki.changes(W(ctx, env));
-  if (r.kind === 'refused' && r.signedOut) {
-    return reply(ctx, messageView(ctx, 'Recent changes', 'Sign in to see recent changes.', { href: signInUrl(ctx), label: 'Sign in with Google', primary: true }), { status: 403 });
-  }
   if (r.kind === 'refused') {
     return reply(ctx, messageView(ctx, 'Recent changes', 'Recent changes are for members (MOPEX or above). Any member can add you.', { href: '/', label: 'All guides' }), { status: 403 });
   }
-  return reply(ctx, changesView(ctx, { list: r.list }));
+  return reply(ctx, changesView(ctx, { list: r.list.filter((x) => !RETIRED.has(x.slug)) }));
 }
 
 // Settings: app core's settings screen (Install this app, the version, Check for updates), filled in by the shell
-// (public/app.js). The server draws only its frame, the same for everyone; it holds nothing about any page.
+// (public/app.js). The server draws only its frame, the same for every member; it holds nothing about any page.
 async function settings(ctx) {
-  return reply(ctx, settingsView(ctx), { private: !!ctx.who });
+  return reply(ctx, settingsView(ctx));
 }

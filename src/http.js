@@ -1,4 +1,4 @@
-// Small HTTP helpers: headers for open and locked answers, escaping, the page shell.
+// Small HTTP helpers: the headers of every answer, escaping, the page shell.
 
 export const SESSION_COOKIE = '__Secure-ntf_sid';
 export const KIT = 'https://design.anantf.com/v1/app.css';
@@ -21,20 +21,19 @@ export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
-// `private`: the answer depends on who asked (signed in, or a locked page): never stored anywhere.
-// Otherwise (open page, signed out): cacheable, checked again on each visit.
-export function headers({ private: priv = true, type = 'text/html; charset=utf-8', cookies = [] } = {}) {
+// Every answer depends on who asked: never stored anywhere.
+export function headers({ type = 'text/html; charset=utf-8', cookies = [] } = {}) {
   const h = new Headers({
     'Content-Type': type,
     // no-transform: Cloudflare then injects no Web Analytics beacon (which the CSP would block, a console error).
-    'Cache-Control': priv ? 'private, no-store, no-transform' : 'public, no-cache, no-transform',
+    'Cache-Control': 'private, no-store, no-transform',
     'X-Robots-Tag': 'noindex',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': CSP,
+    // Pages differ by whether they went out compressed (see gzipped()).
+    Vary: 'Accept-Encoding',
   });
-  // Open pages differ by cookie (signed in or not); every page by whether it went out compressed (see gzipped()).
-  h.set('Vary', priv ? 'Accept-Encoding' : 'Cookie, Accept-Encoding');
   for (const c of cookies) {
     if (!c) continue;
     try { h.append('Set-Cookie', c); } catch { /* a value Headers refuses (never expected from ntf-id): skip it */ }
@@ -42,8 +41,8 @@ export function headers({ private: priv = true, type = 'text/html; charset=utf-8
   return h;
 }
 
-export function html(body, { status = 200, private: priv = true, cookies = [] } = {}) {
-  return new Response(body, { status, headers: headers({ private: priv, cookies }) });
+export function html(body, { status = 200, cookies = [] } = {}) {
+  return new Response(body, { status, headers: headers({ cookies }) });
 }
 
 export function redirect(location, status = 302) {

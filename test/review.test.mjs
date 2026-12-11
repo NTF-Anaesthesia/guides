@@ -28,10 +28,10 @@ const ms = (fn) => best(fn);
 
 // --- Editor names ----------------------------------------------------------------------------------------------------
 
-test('an open page shows the date to everyone, the editor only to members who may see its history', async () => {
+test('an open page shows the date to anyone signed in, the editor only to members who may see its history', async () => {
   const env = testEnv();
   setBody(env, 'leave-and-call', 'Invented open text.', 'Editor Zed');
-  for (const identity of ['signedout', 'none']) {
+  for (const identity of ['none']) {
     const body = await (await get(env, '/leave-and-call', identity)).text();
     assert.match(body, /Last changed \d+ \w+ \d{4}\./, identity);
     assert.ok(!body.includes('Editor Zed'), identity);
@@ -102,14 +102,15 @@ test('the size cap comes before preview and section work', async () => {
 
 test('HEAD answers like GET with no body; other methods say what is allowed', async () => {
   const env = testEnv();
-  const head = await handle(req('/leave-and-call', { method: 'HEAD' }), env);
+  const as = { identity: 'none' };
+  const head = await handle(req('/leave-and-call', { ...as, method: 'HEAD' }), env);
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
-  assert.equal((await handle(req('/ac', { method: 'HEAD' }), env)).status, 403);
-  const put = await handle(req('/ac', { method: 'PUT' }), env);
+  assert.equal((await handle(req('/ac', { ...as, method: 'HEAD' }), env)).status, 403);
+  const put = await handle(req('/ac', { ...as, method: 'PUT' }), env);
   assert.equal(put.status, 405);
   assert.equal(put.headers.get('Allow'), 'GET, HEAD');
-  const del = await handle(req('/ac/edit', { method: 'DELETE' }), env);
+  const del = await handle(req('/ac/edit', { ...as, method: 'DELETE' }), env);
   assert.equal(del.headers.get('Allow'), 'GET, HEAD, POST');
 });
 
@@ -174,14 +175,6 @@ test('padlock page for a member below the level: email, plain wording, switch ac
   assert.ok(body.includes('https://id.anantf.com/signout?return=' + encodeURIComponent('https://id.anantf.com/signin?return=' + encodeURIComponent('https://guides.anantf.com/junior'))));
 });
 
-test('refusals for a signed-out visitor offer Sign in with Google', async () => {
-  const env = testEnv();
-  for (const path of ['/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
-    const body = await (await get(env, path)).text();
-    assert.ok(body.includes('app-btn app-btn--primary" href="https://id.anantf.com/signin?return='), path);
-  }
-});
-
 test('a section save refused for a signed-out visitor signs in back to that section', async () => {
   const env = testEnv();
   setBody(env, 'junior', '# A\nx\n');
@@ -194,9 +187,11 @@ test('a section save refused for a signed-out visitor signs in back to that sect
 
 // --- Share cards ---------------------------------------------------------------------------------------------------
 
-test('share card: the page\'s own address and its summary', async () => {
+test('share card: every address gives the same neutral card to a signed-out visitor', async () => {
   const env = testEnv();
-  const body = await (await get(env, '/leave-and-call?x=1')).text();
-  assert.ok(body.includes('<meta property="og:url" content="https://guides.anantf.com/leave-and-call">'));
-  assert.ok(body.includes('content="Deadlines and how to put in leave, call and weekend requests."'));
+  const head = async (path) => (await (await get(env, path)).text()).match(/<head>[\s\S]*<\/head>/)[0];
+  const home = await head('/');
+  assert.ok(home.includes('<meta property="og:url" content="https://guides.anantf.com/">'));
+  assert.ok(home.includes('<title>NTF guides</title>'));
+  for (const path of ['/leave-and-call?x=1', '/junior', '/junior/history', '/no-such-page', '/settings']) assert.equal(await head(path), home, path);
 });

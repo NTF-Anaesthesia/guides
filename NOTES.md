@@ -35,7 +35,11 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   every reader with no text of a page he may not read.
 - Tests: `node tools/check.mjs`. Page text in tests is invented marker text; the level matrix checks that no marker
   reaches a viewer below its page's level and that none is in `public/`, `src/`, `migrations/` or `tools/`.
-- Card summaries on the home page are shown to everyone, even for locked pages: never put guide text in a summary.
+- Card summaries on the home page are shown to everyone signed in, even for locked pages: never put guide text in a
+  summary.
+- Sign-in first (11 Dec 2026): the sign-in view is not a wiki screen, so `public/app.js` makes no router there; it
+  still runs the drafts clean-up (Sign out ends on that view) and carries a shared link's `#heading` into the return
+  address.
 - markdown-it draws table alignment as `style` attributes, which the CSP blocks; `src/render.js` turns them into
   `ta-left|right|center` classes.
 - Local run: `npx wrangler d1 migrations apply guides --local`, then
@@ -48,9 +52,9 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   gives level none, which is not a member. New revisions store the Google name, never the email.
 - Restore brings back old text, so it needs `canSeeHistory` as well as the edit right: level none may edit a
   signed-in page but not restore it (7 Dec 2026; test in `test/levels.test.mjs`).
-- When `ntf-id` fails or takes longer than 5 s, the home page and open pages are still answered as to a signed-out
-  reader (never cached, with a line saying so); locked pages, history, editing and every POST answer 503.
-- HEAD runs the GET handler and drops the body; 405 answers carry `Allow`. The level matrix checks HEAD on every path.
+- When `ntf-id` fails or takes longer than 5 s, every address asked with a session cookie answers 503 "Try again"
+  (without a cookie: the sign-in view). Open pages are no longer served while it is down: nobody can be told apart.
+- HEAD runs the GET handler and drops the body; 405 answers (to a member) carry `Allow`, a signed-out POST is 403. The level matrix checks HEAD on every path.
 - Drafts (app-wiki's screens, `prefix: 'guides'`, so the keys and drafts from before the shell carry on): the key of a save sent sits in `guides-pending`, which the very next page reads and drops;
   only if that page says "Saved." or "Nothing changed" (`data-done`) for the same page is the draft cleared, so a
   refused save keeps it and a later "Saved." never clears it. Kept through a signed-out page load so a session that
@@ -77,12 +81,12 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   slowdown that hits every input alike, which a ratio cannot see, still fails the tests).
 - HTML answers carry `Content-Encoding: gzip` when the browser accepts it (`gzipped()` in `src/http.js`): the runtime
   compresses as it sends. `no-transform` stays (it keeps Cloudflare's beacon out) and would otherwise stop all
-  compression. `Vary` is `Cookie, Accept-Encoding` on open pages, `Accept-Encoding` elsewhere.
+  compression. `Vary` is `Accept-Encoding`.
 - "Saved.", "Restored." and "Nothing changed" show only to someone signed in and are left out of the sign-in and
   sign-out return addresses. History pages hold 100 versions (`?before=<id>` for older ones).
 - Return addresses to id.anantf.com (`backUrl` in `src/views.js`) keep only the query words the site reads (`section`,
   `before`) and only as numbers (7 Dec 2026, round 4): pages are compressed, and outsider-chosen text echoed beside
-  guide text in a compressed page is the shape of the BREACH attack. Locked home cards sign in back to their own guide.
+  guide text in a compressed page is the shape of the BREACH attack. The sign-in view returns to the address asked for.
 - Failed or refused Saves (padlock, 403, 413, 500, 503 on a POST) say "Nothing was saved. Your text is kept in this
   tab" and link back to the editor; the 503 page (sign-in check failed) has no Sign in link in the bar. An answer from
   ntf-id that is not `{ who, setCookie }` counts as a failed check, never as signed out; a renewed cookie that

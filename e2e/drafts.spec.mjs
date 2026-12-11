@@ -9,13 +9,13 @@ const ID = `http://127.0.0.1:${Number(process.env.E2E_PORT || 4392)}`; // the co
 const box = (page) => top(page).locator('textarea[name="body"]');
 const note = (page) => top(page).locator('.guide-draft-note');
 const discard = (page) => top(page).locator('[data-discard]');
-/** the editor for the whole of baby-mo, opened in the shell from the guide */
+/** the editor for the whole of ac, opened in the shell from the guide */
 async function openEditor(page) {
-  await page.goto('/baby-mo');
-  await page.evaluate(() => { const a = document.createElement('a'); a.href = '/baby-mo/edit'; document.querySelector('#main .ui-screen.is-top').append(a); a.click(); });
+  await page.goto('/ac');
+  await page.evaluate(() => { const a = document.createElement('a'); a.href = '/ac/edit'; document.querySelector('#main .ui-screen.is-top').append(a); a.click(); });
   await expect(box(page)).toBeVisible();
 }
-const KEY = `guides-draft:${ME}:baby-mo:all`;
+const KEY = `guides-draft:${ME}:ac:all`;
 const typed = (text) => ({ [KEY]: text });
 /** a draft put in this tab's storage, as typing would leave it */
 const putDraft = (page, text, base = '1') => page.evaluate(([k, t, b]) => sessionStorage.setItem(k, JSON.stringify({ text: t, base: b })), [KEY, text, base]);
@@ -24,12 +24,12 @@ test('a refused save (a conflict), then a later "Saved." for the same page, keep
   await signIn(page);
   await openEditor(page);
   await box(page).fill('typed ZZ');
-  await otherSave(page, 'baby-mo', 'Someone else\'s made-up text.');
+  await otherSave(page, 'ac', 'Someone else\'s made-up text.');
   await top(page).locator('button[value="save"]').click();
   await expect(top(page)).toContainText('Nothing was overwritten.');
   expect(await store(page, 'guides-pending'), 'the conflict screen settled the pending mark').toBeNull();
   // Later: another "Saved." for the same page (a reload of an old address, or another save's)
-  await page.goto('/baby-mo?saved=9');
+  await page.goto('/ac?saved=9');
   await expect(top(page)).toContainText('Saved.');
   expect(await drafts(page)).toEqual(typed('typed ZZ'));
 });
@@ -43,18 +43,18 @@ test('a save that went through clears its draft and takes "Saved." out of the ad
   await expect(top(page)).toContainText('Saved.');
   expect(await drafts(page)).toEqual({});
   expect(await store(page, 'guides-pending')).toBeNull();
-  await expect(page).toHaveURL(/\/baby-mo(#[a-z0-9-]+)?$/); // "?saved=" left the address, the #heading kept
+  await expect(page).toHaveURL(/\/ac(#[a-z0-9-]+)?$/); // "?saved=" left the address, the #heading kept
   // A restore's notice (no data-done): the draft and its mark stay as they were.
   await putDraft(page, 'typed');
   await page.evaluate((k) => sessionStorage.setItem('guides-pending', k), KEY);
-  await page.goto('/baby-mo?restored=9');
+  await page.goto('/ac?restored=9');
   await expect(top(page)).toContainText('Restored.');
   expect(await drafts(page)).toEqual(typed('typed'));
 });
 
 test('tapping Sign out keeps drafts (cancelled: still kept) until a page with nobody signed in shows', async ({ page }) => {
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await putDraft(page, 'typed');
   // The sign-out site does not answer (he cancels, or closes it): the tap alone drops nothing.
   await page.route('**/signout*', (r) => r.fulfill({ status: 204 })); // 204: the browser stays on the page
@@ -62,37 +62,37 @@ test('tapping Sign out keeps drafts (cancelled: still kept) until a page with no
   await page.waitForTimeout(300);
   expect(await drafts(page), 'kept on the tap').toEqual(typed('typed'));
   expect(await store(page, 'guides-signout')).toBe('1');
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await expect(page.locator('#bar-account')).toHaveText('Sign out');
   expect(await drafts(page), 'kept after a cancel, still signed in').toEqual(typed('typed'));
   // For real this time: the next page has nobody signed in, and the drafts go.
   await page.unroute('**/signout*');
   await page.evaluate(() => document.getElementById('bar-account').click());
-  await expect(page.locator('#bar-account')).toHaveText('Sign in');
+  await expect(page.locator('#signin')).toBeVisible();
   expect(await drafts(page)).toEqual({});
 });
 
 test('"Use another Google account" counts as a Sign out tap: drafts kept on the tap', async ({ page }) => {
   await signIn(page, 'none');
-  await page.goto('/resident');
-  await page.evaluate((k) => sessionStorage.setItem(k, JSON.stringify({ text: 'typed', base: '1' })), 'guides-draft:101:baby-mo:all');
+  await page.goto('/junior');
+  await page.evaluate((k) => sessionStorage.setItem(k, JSON.stringify({ text: 'typed', base: '1' })), 'guides-draft:101:ac:all');
   await page.route('**/signout*', (r) => r.fulfill({ status: 204 })); // 204: the browser stays on the page
   await page.evaluate(() => [...document.querySelectorAll('#main a')].find((a) => /another Google account/.test(a.textContent)).click());
   await page.waitForTimeout(300);
   expect(await store(page, 'guides-signout')).toBe('1');
-  expect(Object.keys(await drafts(page))).toEqual(['guides-draft:101:baby-mo:all']);
+  expect(Object.keys(await drafts(page))).toEqual(['guides-draft:101:ac:all']);
 });
 
 test('a session that ran out (no Sign out tapped) keeps the drafts through a signed-out page; another member clears them', async ({ page, context }) => {
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await putDraft(page, 'typed');
   await context.clearCookies();
-  await page.goto('/baby-mo');
-  await expect(page.locator('#bar-account')).toHaveText('Sign in');
+  await page.goto('/ac');
+  await expect(page.locator('#signin')).toBeVisible();
   expect(await drafts(page)).toEqual(typed('typed'));
   await signIn(page, 'resident');
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await expect(page.locator('#bar-account')).toHaveText('Sign out');
   expect(await drafts(page), 'another member signed in').toEqual({});
 });
@@ -107,18 +107,18 @@ test('sign-in links carry the #section the reader came for, also inside "Use ano
     await page.unroute(`${ID}/**`);
     return new URL(to);
   };
-  await page.goto('/resident#part-3');
+  await page.goto('/junior#part-3');
   const signin = await follow(() => [...document.querySelectorAll('#main a')].find((a) => /Sign in with Google/.test(a.textContent)).click());
-  expect(signin.searchParams.get('return')).toMatch(/\/resident#part-3$/);
+  expect(signin.searchParams.get('return')).toMatch(/\/junior#part-3$/);
   await signIn(page, 'none');
   await page.goto('/');  // (the same address with another # would not load the page again)
-  await page.goto('/resident#part-3');
+  await page.goto('/junior#part-3');
   const sw = await follow(() => [...document.querySelectorAll('#main a')].find((a) => /another Google account/.test(a.textContent)).click());
   const inner = new URL(sw.searchParams.get('return')).searchParams.get('return');
-  expect(inner).toMatch(/\/resident#part-3$/);
+  expect(inner).toMatch(/\/junior#part-3$/);
   // No #section: the link goes as the server drew it.
   await page.context().clearCookies();
-  await page.goto('/resident');
+  await page.goto('/junior');
   const drawn = await page.locator('#main a:has-text("Sign in with Google")').getAttribute('href');
   const plain = await follow(() => [...document.querySelectorAll('#main a')].find((a) => /Sign in with Google/.test(a.textContent)).click());
   expect(plain.href).toBe(drawn);
@@ -126,7 +126,7 @@ test('sign-in links carry the #section the reader came for, also inside "Use ano
 
 test('"Throw it away" drops the brought-back text and puts the saved text back', async ({ page }) => {
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await putDraft(page, 'old typed', '1');
   await openEditor(page);
   await expect(box(page)).toHaveValue('old typed');
@@ -139,7 +139,7 @@ test('"Throw it away" drops the brought-back text and puts the saved text back',
 
 test('"Throw it away" can be undone with the same button until he types; the button and its focus stay', async ({ page }) => {
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await putDraft(page, 'old typed', '1');
   await openEditor(page);
   await discard(page).click();
@@ -173,24 +173,23 @@ test('the notice and the brought-back note are put into their live regions after
     document.addEventListener('DOMContentLoaded', () => watch.observe(document, { subtree: true, childList: true, characterData: true }));
   });
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await putDraft(page, 'old typed', '1');
   await openEditor(page);
   await expect.poll(() => page.evaluate(() => window.__said)).toContain('Your unsaved text from earlier in this tab was brought back.');
-  await page.goto('/baby-mo?saved=9');
+  await page.goto('/ac?saved=9');
   await expect(top(page).locator('.guide-notice')).toHaveText('Saved.');
   await expect.poll(() => page.evaluate(() => window.__said)).toContain('Saved.');
 });
 
-test('a signed-in page brought back whole by the browser (back/forward cache) is loaded afresh; an open page signed out is not', async ({ page }) => {
+test('a signed-in page brought back whole by the browser (back/forward cache) is loaded afresh; and the sign-in view too', async ({ page }) => {
   const kept = (p) => p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await mark(page);
   await kept(page);
-  await page.waitForTimeout(500);
-  expect(await same(page), 'signed out, open page: left as it is').toBe(true);
+  await expect.poll(() => same(page).catch(() => false), 'the sign-in view asks the server again').toBe(false);
   await signIn(page);
-  await page.goto('/baby-mo');
+  await page.goto('/ac');
   await mark(page);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })));
   await page.waitForTimeout(300);
@@ -207,7 +206,7 @@ test('a signed-in page brought back whole by the browser (back/forward cache) is
 /** POSTs to the editor's part, counted */
 function posts(page) {
   const sent = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && /\/_part\/baby-mo\/edit/.test(r.url())) sent.push(r.url()); });
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/_part\/ac\/edit/.test(r.url())) sent.push(r.url()); });
   return sent;
 }
 

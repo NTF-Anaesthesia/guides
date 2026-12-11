@@ -1,18 +1,18 @@
 // Live check of the ladder with ntf-id's test-door bots (Google's own sign-in cannot be scripted).
 // Usage: TEST_DOOR_SECRET=... node tools/live-check.mjs [https://guides.anantf.com] [https://id.anantf.com]
-// For each identity and page: the status, the headers, and that a reader below the level gets no page text.
+// Signed out: the one sign-in view for every address, nothing of any page. For each member bot and page: the status, the
+// headers, and that a reader below the level gets no page text.
 const base = process.argv[2] || 'https://guides.anantf.com';
 const idBase = process.argv[3] || 'https://id.anantf.com';
 const secret = process.env.TEST_DOOR_SECRET;
 if (!secret) { console.error('TEST_DOOR_SECRET missing'); process.exit(2); }
 
-const RANK = { signedout: -1, none: 0, mopex: 1, resident: 2, senior: 3, consultant: 4, admin: 4 };
-const PAGES = { 'leave-and-call': -1, 'baby-mo': -1, 'new-mo': 1, junior: 1, 'senior-resident': 3, ac: 4 };
+const RANK = { none: 0, mopex: 1, resident: 2, senior: 3, consultant: 4, admin: 4 };
+const PAGES = { 'leave-and-call': -1, 'new-mo': 1, junior: 1, 'senior-resident': 3, ac: 4 };
 let failed = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed++; };
 
 async function cookieFor(bot) {
-  if (bot === 'signedout') return '';
   const r = await fetch(`${idBase}/test/session`, {
     method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ bot }),
@@ -21,25 +21,36 @@ async function cookieFor(bot) {
   return (await r.json()).cookie;
 }
 
+// Signed out: every address gives the same view (its sign-in button comes back to that address) and no page part.
+const view = (html) => html.replace(/href="https:\/\/id\.anantf\.com\/signin\?return=[^"]*"/, 'href=""');
+let first = '';
+for (const path of ['/', '/leave-and-call', '/baby-mo', '/new-mo', '/junior', '/ac', '/ac/history', '/junior/edit?section=1', '/changes', '/settings', '/guides', '/no-such-page']) {
+  const r = await fetch(`${base}${path}`, { redirect: 'manual' });
+  const text = await r.text();
+  first ||= view(text);
+  const m = text.match(/id="signin" href="([^"]+)"/);
+  const back = m ? new URL(m[1].replace(/&amp;/g, '&')).searchParams.get('return') : '';
+  ok(r.status === 200 && view(text) === first && !text.includes('guide-card') && !text.includes('mo.anantf.com'), `signedout: ${path} ${r.status}, the one sign-in view`);
+  ok(back === `${base}${path}`, `signedout: ${path} signs in back to ${back}`);
+  ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex', `signedout: ${path} private, noindex`);
+  const part = await fetch(`${base}/_part${path}`, { redirect: 'manual' });
+  ok(part.status === 401 && (await part.text()) === '', `signedout: part of ${path} ${part.status}, empty`);
+}
+
 for (const who of Object.keys(RANK)) {
   const cookie = await cookieFor(who);
-  const headers = cookie ? { Cookie: cookie } : {};
+  const headers = { Cookie: cookie };
   const home = await fetch(`${base}/`, { headers, redirect: 'manual' });
   const homeText = await home.text();
   const locked = (homeText.match(/is-locked/g) || []).length;
   const expectLocked = Object.values(PAGES).filter((r) => r > RANK[who]).length;
   ok(home.status === 200 && locked === expectLocked, `${who}: home 200, ${locked} locked cards (want ${expectLocked})`);
   ok(/script-src 'self'/.test(home.headers.get('Content-Security-Policy') || ''), `${who}: home has the CSP`);
-  if (who === 'signedout') {
-    // Each locked card's "Sign in with Google" comes back to that guide, not to the home page.
-    for (const [slug, need] of Object.entries(PAGES)) {
-      if (need < 0) continue;
-      const card = homeText.slice(homeText.indexOf(`href="/${slug}"`));
-      const m = card.match(/href="(https:\/\/id\.anantf\.com\/signin\?return=[^"]+)"/);
-      const back = m ? new URL(m[1].replace(/&amp;/g, '&')).searchParams.get('return') : '';
-      ok(back === `${base}/${slug}`, `signedout: /${slug} card signs in back to ${back}`);
-    }
-  }
+  const order = ['/junior', 'https://mo.anantf.com/guide/', '/senior-resident'].map((h) => homeText.indexOf(`href="${h}"`));
+  ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], `${who}: handbook card between the duties and senior resident guides`);
+  ok(!homeText.includes('baby-mo') && !homeText.includes('mo.anantf.com/test'), `${who}: no Baby MO card or test link on home`);
+  const gone = await fetch(`${base}/baby-mo`, { headers, redirect: 'manual' });
+  ok(gone.status === 302 && gone.headers.get('Location') === `${base}${RANK[who] >= 1 ? '/new-mo' : '/'}`, `${who}: /baby-mo ${gone.status} to ${gone.headers.get('Location')}`);
   for (const [slug, need] of Object.entries(PAGES)) {
     const r = await fetch(`${base}/${slug}`, { headers, redirect: 'manual' });
     const text = await r.text();
@@ -51,18 +62,17 @@ for (const who of Object.keys(RANK)) {
     if (readable) ok(named === (RANK[who] >= 1), `${who}: /${slug} editor name ${named ? 'shown' : 'hidden'}`);
     const head = await fetch(`${base}/${slug}`, { method: 'HEAD', headers, redirect: 'manual' });
     ok(head.status === r.status && (await head.text()) === '', `${who}: HEAD /${slug} ${head.status}, no body`);
-    if (need >= 0) {
-      ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex',
-        `${who}: /${slug} private, no-store, noindex`);
-    }
+    ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex',
+      `${who}: /${slug} private, no-store, noindex`);
+    ok(!text.includes('mo.anantf.com/test'), `${who}: /${slug} has no test link`);
   }
 }
 const post = await fetch(`${base}/ac`, { method: 'POST', redirect: 'manual' });
-ok(post.status === 405 && post.headers.get('Allow') === 'GET, HEAD', `POST /ac is refused (${post.status}, Allow ${post.headers.get('Allow')})`);
+ok(post.status === 403, `signedout: POST /ac is refused (${post.status})`);
 
 // Editing (S5): who gets the edit form and the history; a cross-site save is refused; a preview is drawn by the server.
-const EDIT = { signedout: [], none: [], mopex: ['new-mo', 'junior'], resident: ['new-mo', 'junior'], senior: ['new-mo', 'junior', 'senior-resident'],
-  consultant: ['leave-and-call', 'baby-mo', 'new-mo', 'junior', 'senior-resident', 'ac'], admin: ['leave-and-call', 'baby-mo', 'new-mo', 'junior', 'senior-resident', 'ac'] };
+const EDIT = { none: [], mopex: ['new-mo', 'junior'], resident: ['new-mo', 'junior'], senior: ['new-mo', 'junior', 'senior-resident'],
+  consultant: ['leave-and-call', 'new-mo', 'junior', 'senior-resident', 'ac'], admin: ['leave-and-call', 'new-mo', 'junior', 'senior-resident', 'ac'] };
 for (const who of Object.keys(RANK)) {
   const cookie = await cookieFor(who);
   const headers = cookie ? { Cookie: cookie } : {};
