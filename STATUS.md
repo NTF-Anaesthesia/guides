@@ -1,6 +1,8 @@
 # guides: status
 
 ## Now
+- 11 Dec 2026: sign-in first. Signed out, the whole site is one sign-in view; `/baby-mo` retired (members go to
+  `/new-mo`); the home page links the public handbook.
 - Live at https://guides.anantf.com (6 Dec 2026): home with five cards and the reading side, levels checked on the
   server through `ntf-id`. Pages hold placeholder text until the guide text is imported.
 

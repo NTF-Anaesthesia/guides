@@ -2,7 +2,8 @@
 
 Instructions for every AI assistant working here (Claude Code reads this through `CLAUDE.md`).
 Members' guides wiki for the department, at https://guides.anantf.com (https://anantf.com/guides forwards
-there): open how-to pages for everyone and members-only guides behind the shared sign-in (`NTF-Anaesthesia/ntf-id`).
+there): the whole site is behind the shared sign-in (`NTF-Anaesthesia/ntf-id`); how-to pages for anyone signed in and
+members-only guides.
 Pages and their history live in the Worker's D1 database, never in this repo. Deployed by GitHub Actions
 (`deploy.yml`) as the Worker `guides`.
 
@@ -17,8 +18,11 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
 
 - Guide text never goes into this repo, a static file, a test fixture, a screenshot or a PR: it lives only in the
   database. Tests use made-up pages.
+- Sign-in first: signed out, the Worker answers only the one sign-in view (the same for every address; no title, text
+  or link of any page, in the screen or the head) and an empty 401 for page parts. The gate sits before the route
+  table (`src/app.js`); nothing may be answered ahead of it. Every answer is `private, no-store`.
 - A locked page's text is sent only after the Worker has checked the session with `ntf-id`; every route that can show
-  page text checks the page's read level first and answers `Cache-Control: private, no-store` for locked pages.
+  page text checks the page's read level first and answers `Cache-Control: private, no-store`.
 - Markdown is drawn to HTML by the Worker only (raw HTML off, allow-listed link types); no browser-side rendering.
 - No third-party script on any page, except the owner's core at `https://core.anawj.com` (app-ui's router and
   app-wiki's screens, exact pinned versions, never a moving address); a Content-Security-Policy with no inline script.

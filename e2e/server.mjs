@@ -40,8 +40,8 @@ function seed() {
     raw.prepare('UPDATE pages SET current_rev = ? WHERE id = ?').run(Number(r.lastInsertRowid), p.id);
   };
   set('leave-and-call', LONG);
-  set('baby-mo', SHORT);
-  set('resident', `## Members part\n\nMade-up members-only text ZQXLOCKEDTEXT.\n\n${LONG}`);
+  set('ac', SHORT);
+  set('junior', `## Members part\n\nMade-up members-only text ZQXLOCKEDTEXT.\n\n${LONG}`);
   set('home', 'Made-up welcome line.');
   env = {
     DB,

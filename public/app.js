@@ -7,6 +7,7 @@
 // refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.154/ui/router.js';
 import { wikiScreens } from 'https://core.anawj.com/wiki/0.1.0/screens/index.js';
+import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.1.0/screens/drafts.js';
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.154/';
 
@@ -15,6 +16,8 @@ addEventListener('beforeinstallprompt', (e) => e.preventDefault());
 document.addEventListener('touchstart', () => {}, { passive: true }); // iOS press states
 
 const host = /** @type {HTMLElement} */ (document.getElementById('main'));
+// The sign-in view (src/views.js signInView) is not a wiki screen: no router, no screens, nothing to fetch.
+const signIn = /** @type {HTMLAnchorElement | null} */ (document.getElementById('signin'));
 const backLink = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-back'));
 const account = /** @type {HTMLAnchorElement | null} */ (document.getElementById('bar-account'));
 const HOME_LEAD = { href: 'https://anantf.com/', label: 'anantf.com' };
@@ -122,7 +125,7 @@ const settingsRoute = {
 /** @type {any} */
 let updates = null;
 function canReload() {
-  const cur = router.current();
+  const cur = router?.current();
   if (!cur) return true;
   const form = /** @type {HTMLFormElement | null} */ (cur.screen.querySelector('form.guide-edit'));
   if (form?.dataset.sent) return false;
@@ -166,27 +169,49 @@ const wiki = wikiScreens({
     bar();
   },
 });
-const router = createRouter({
+const router = signIn ? null : createRouter({
   host, routes: [settingsRoute, ...wiki.routes], mode: 'path', base: '/', adopt: true, fallback: '/',
   onShow: () => bar(),
 });
 
-// Back in the bar is a history step (the router keeps each screen's scroll), not a link to a new screen.
-backLink?.setAttribute('data-route', 'off');
-backLink?.addEventListener('click', (e) => {
-  if (!backLink.dataset.back || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  router.back();
-});
-
-router.start();
-wiki.start(router);
-bar();
-// A cold load or reload of /settings: the server drew the frame, the router adopted it; fill it.
-{
-  const cur = router.current();
-  if (cur && cur.route === settingsRoute) void mountSettings(cur.screen);
+// Signed out: the part of the wiki's start that still matters (drafts go after Sign out, and a save that never got its
+// answer is forgotten), and the #heading of a shared link carried through the sign-in (ntf-id returns to it).
+function startSignIn(/** @type {HTMLAnchorElement} */ link) {
+  const s = sessionStore(window);
+  startDrafts(s, draftKeys('guides'), '');
+  settlePending(s, draftKeys('guides'), '', document);
+  if (/^#[\w.~%-]{1,200}$/.test(location.hash)) {
+    const to = new URL(link.href);
+    const back = new URL(to.searchParams.get('return') || '/', location.origin);
+    back.hash = location.hash;
+    to.searchParams.set('return', back.href);
+    link.href = to.href;
+  }
+  // Back from the sign-in site may show this view from memory: ask the server again.
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 }
+
+function startShell() {
+  // Back in the bar is a history step (the router keeps each screen's scroll), not a link to a new screen.
+  backLink?.setAttribute('data-route', 'off');
+  backLink?.addEventListener('click', (e) => {
+    if (!backLink.dataset.back || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    router.back();
+  });
+
+  router.start();
+  wiki.start(router);
+  bar();
+  // A cold load or reload of /settings: the server drew the frame, the router adopted it; fill it.
+  {
+    const cur = router.current();
+    if (cur && cur.route === settingsRoute) void mountSettings(cur.screen);
+  }
+}
+
+if (signIn) startSignIn(signIn);
+else startShell();
 // The owed reload waits while something would be lost; leaving a field or sending a form may end that.
 document.addEventListener('focusout', () => setTimeout(() => updateApi.retryUpdate(), 0));
 void startUpdates();

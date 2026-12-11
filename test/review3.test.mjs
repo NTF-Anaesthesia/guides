@@ -146,12 +146,12 @@ test('the contents list keeps a space between the lines of a two-line heading', 
 
 // --- Compressed pages --------------------------------------------------------------------------------------------------
 
-test('pages go out compressed (gzip) when the browser accepts it, keeping Vary: Cookie on open pages', async () => {
+test('pages go out compressed (gzip) when the browser accepts it, keeping Vary', async () => {
   const env = testEnv();
   const gz = { 'Accept-Encoding': 'gzip, deflate, br' };
   const open = await get(env, '/leave-and-call', 'signedout', gz);
   assert.equal(open.headers.get('Content-Encoding'), 'gzip');
-  assert.equal(open.headers.get('Vary'), 'Cookie, Accept-Encoding');
+  assert.equal(open.headers.get('Vary'), 'Accept-Encoding');
   assert.match(open.headers.get('Cache-Control'), /no-transform/);
   const locked = await get(env, '/junior', 'resident', gz);
   assert.equal(locked.headers.get('Content-Encoding'), 'gzip');
@@ -159,9 +159,9 @@ test('pages go out compressed (gzip) when the browser accepts it, keeping Vary: 
   // No gzip asked: none sent.
   const plain = await get(env, '/leave-and-call', 'signedout');
   assert.equal(plain.headers.get('Content-Encoding'), null);
-  assert.equal(plain.headers.get('Vary'), 'Cookie, Accept-Encoding');
+  assert.equal(plain.headers.get('Vary'), 'Accept-Encoding');
   // Redirects have no body: no encoding.
-  const moved = await get(env, '/home', 'signedout', gz);
+  const moved = await get(env, '/home', 'resident', gz);
   assert.equal(moved.status, 301);
   assert.equal(moved.headers.get('Content-Encoding'), null);
   // HEAD answers with the same headers as GET.
@@ -224,7 +224,7 @@ test('the diff says Removed and Added in words for screen readers', async () => 
 
 test('a locked card says it is locked in words; a card the reader can open does not', async () => {
   const env = testEnv();
-  const out = await (await get(env, '/')).text();
+  const out = await (await get(env, '/', 'none')).text();
   assert.ok(/<a href="\/junior">NTFGH Anaesthesia Duties<span class="app-sr"> \(locked\)<\/span><\/a>/.test(out), 'locked card');
   assert.ok(!/href="\/leave-and-call">[^<]*<span class="app-sr">/.test(out));
   const res = await (await get(env, '/', 'resident')).text();

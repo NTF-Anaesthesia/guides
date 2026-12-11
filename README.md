@@ -9,9 +9,13 @@ Rules for assistants and contributors: [AGENTS.md](AGENTS.md). State: [STATUS.md
 
 - One Worker (`src/index.js`), D1 database `guides` (binding `DB`, schema in `migrations/`), and a service binding
   `ID` to `ntf-id`, which says who the `__Secure-ntf_sid` cookie belongs to and at what level.
-- Pages have a read level (`open`, `signedin`, `resident`, `senior`, `consultant`) and an edit level. A page's text is
-  sent only after the Worker has checked the level; a reader below it gets a padlock page (403), never the text.
-  Locked answers are `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`. Admins read everything.
+- Sign-in first: signed out, every address answers the same sign-in view (`signInView`, status 200; 403 for a POST),
+  whose button comes back to the address asked for (`public/app.js` adds the `#heading`).
+- Pages have a read level (`open`, meaning anyone signed in, `signedin`, `resident`, `senior`, `consultant`) and an edit level. A page's text is
+  sent only after the Worker has checked the level; a signed-in reader below it gets a padlock page (403), never the
+  text. Every answer is `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`. Admins read everything.
+- Retired pages (`RETIRED` in `src/app.js`) have no card and send members to their replacement; page and history stay
+  in the database.
 - The wiki itself (pages and revisions in D1, section saves that merge onto a newer version, conflicts, history,
   diffs, restore, Recent changes, and Markdown drawn on the server with markdown-it 14.3.3, raw HTML off, no images,
   a link allow-list) is **app-wiki** (`flamingbeing/app-wiki`, private; installed by `npm run install-deps` from the version in
@@ -29,25 +33,23 @@ Rules for assistants and contributors: [AGENTS.md](AGENTS.md). State: [STATUS.md
 
 `/_part<address>` (for example `/_part/resident/history`) answers the same route as `<address>`, with the same level
 checks and headers, but only the screen's HTML: the title in `Wiki-Title`; after a save or restore an empty answer
-with `Wiki-Go: <page address>` in place of the 303; and an empty `401` where a signed-out reader would be asked to
-sign in (the shell then loads the address itself, whose padlock or sign-in page the server draws whole). The shell
-never fetches a page's own address, so a reload or a shared link always gets a whole page.
+with `Wiki-Go: <page address>` in place of the 303; and an empty `401` for a signed-out reader (the shell then loads the
+address itself, whose sign-in view the server draws whole). The shell never fetches a page's own address, so a reload
+or a shared link always gets a whole page.
 
 ## Routes
 
 | Route | What |
 | --- | --- |
-| `GET /` | Home: the intro and one card per page; locked cards show a padlock and "Sign in with Google", or who can add you. |
-| `GET /<slug>` | A page, or the padlock page for a reader below its level. |
+| `GET /` | Home: the intro, one card per page (locked cards show a padlock and who can add you) and the handbook card. |
+| `GET /<slug>` | A page, or the padlock page for a member below its level. |
 | `GET /<slug>/edit`, `POST /<slug>/edit` | The editor (whole page or `?section=<n>`); Save and Preview. |
 | `GET /<slug>/history`, `GET /<slug>/rev/<id>` | History (`?before=<id>` for older ones) and one version with its diff. |
 | `GET`, `POST /<slug>/rev/<id>/restore` | Restore an older version (asks once; makes a new version). |
 | `GET /changes` | Recent changes, for members. |
 | `GET /settings` | Settings: Version, Check for updates, About (app core's settings screen). No page text. |
 
-A link-preview fetcher (WhatsApp, Telegram and the like) with no session cookie gets a locked guide's padlock page
-with status 200 instead of 403, so the chat shows a card; the body is the same padlock (no page text), still
-`private, no-store` and `noindex`, with a neutral "Members only" description.
+A link-preview fetcher (WhatsApp, Telegram and the like) has no session, so it gets the sign-in view: a neutral card.
 
 ## Deploy
 

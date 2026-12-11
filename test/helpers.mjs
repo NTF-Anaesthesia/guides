@@ -49,7 +49,6 @@ export function req(path, { identity = 'signedout', method = 'GET', headers = {}
 }
 
 export const PRIVATE = 'private, no-store, no-transform';
-export const PUBLIC = 'public, no-cache, no-transform';
 
 // Gives every page two revisions whose body (and note and author name) carry an invented marker; the second is
 // current. Returns slug -> marker.

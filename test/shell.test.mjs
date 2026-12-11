@@ -59,10 +59,13 @@ test('level matrix over page parts: no marker or editor name reaches a lower lev
         const page = await pageRes.text();
         const slug = pathname.split('/')[1];
         const target = pages.find((p) => p.slug === slug);
-        if (pageRes.status === 403 && !who) {
-          assert.equal(res.status, 401, `${where}: signed out and asked to sign in: 401`);
+        if (!who) {
+          assert.equal(res.status, 401, `${where}: signed out: 401`);
           assert.equal(body, '', `${where}: the 401 carries nothing`);
           assert.equal(res.headers.get('Cache-Control'), PRIVATE, where);
+        } else if (target?.slug === 'baby-mo' && [302, 303].includes(pageRes.status)) {
+          assert.equal(res.status, 401, `${where}: retired: the shell loads the replacement whole`);
+          assert.equal(res.headers.get('Wiki-Sign-In'), pageRes.headers.get('Location'), where);
         } else if (pageRes.status === 303) {
           const to = new URL(pageRes.headers.get('Location'));
           assert.equal(res.status, 200, `${where}: lands with Wiki-Go`);
@@ -78,8 +81,7 @@ test('level matrix over page parts: no marker or editor name reaches a lower lev
             assert.ok(res.headers.get('Wiki-Title'), `${where}: has a title`);
           }
         }
-        if (target && target.read_level !== 'open' && res.status !== 200) assert.equal(res.headers.get('Cache-Control'), PRIVATE, where);
-        if (who) assert.equal(res.headers.get('Cache-Control'), PRIVATE, `${where} signed in`);
+        assert.equal(res.headers.get('Cache-Control'), PRIVATE, where);
         checked++;
       }
     }
@@ -87,15 +89,15 @@ test('level matrix over page parts: no marker or editor name reaches a lower lev
   assert.ok(checked > 1000, `${checked} answers checked`);
 });
 
-test('a part of an open page: the screen\'s HTML with its title, cacheable like the page', async () => {
+test('a part of an open page: the screen\'s HTML with its title, private like the page', async () => {
   const env = testEnv();
-  const res = await handle(req(`${PART}/leave-and-call`), env);
+  const res = await handle(req(`${PART}/leave-and-call`, { identity: 'none' }), env);
   assert.equal(res.status, 200);
   const title = decodeURIComponent(res.headers.get('Wiki-Title'));
   assert.ok(title.length > 0);
   assert.ok((await res.text()).includes(title));
   assert.match(res.headers.get('Content-Security-Policy'), /script-src 'self' https:\/\/core\.anawj\.com;/);
-  const home = await handle(req(PART), env);
+  const home = await handle(req(PART, { identity: 'none' }), env);
   assert.equal(home.status, 200);
   assert.equal(decodeURIComponent(home.headers.get('Wiki-Title')), 'Guides');
 });
@@ -149,6 +151,7 @@ test('the pinned core addresses agree: page head, page script, CSP and package.j
   const script = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.ok(script.includes(`'${CORE_UI}ui/router.js'`), 'public/app.js imports the pinned router');
   assert.ok(script.includes(`'${CORE_WIKI}screens/index.js'`), 'public/app.js imports the pinned wiki screens');
+  assert.ok(script.includes(`'${CORE_WIKI}screens/drafts.js'`), 'public/app.js imports drafts from the same pinned version');
   assert.ok(script.includes(`const CORE_UI = '${CORE_UI}';`), 'public/app.js loads Settings and updates from the pinned core');
   const wikiVersion = JSON.parse(readFileSync(new URL('../node_modules/app-wiki/package.json', import.meta.url), 'utf8')).version;
   assert.equal(CORE_WIKI, `https://core.anawj.com/wiki/${wikiVersion}/`, 'the wiki screens match the installed app-wiki');
@@ -168,7 +171,7 @@ test('Settings: the frame drawn in the page is the server\'s (less its noscript 
 
 test('a whole page holds the bar and the screen the router adopts, and loads the shell as a module', async () => {
   const env = testEnv();
-  const page = await (await handle(req('/leave-and-call'), env)).text();
+  const page = await (await handle(req('/leave-and-call', { identity: 'none' }), env)).text();
   assert.match(page, /<main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="[^"]+">/);
   assert.match(page, /<script type="module" src="\/app\.js\?v=\d+"><\/script>/);
   assert.ok(page.includes(`${CORE_WIKI}screens/wiki.css`));

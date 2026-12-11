@@ -175,7 +175,7 @@ test('edit levels: open pages need consultant level or admin; locked pages whoev
   assert.equal(await status('/leave-and-call/edit', 'senior'), 403);
   assert.equal(await status('/leave-and-call/edit', 'consultant'), 200);
   assert.equal(await status('/leave-and-call/edit', 'admin'), 200);
-  assert.equal(await status('/leave-and-call/edit', 'signedout'), 403);
+  assert.equal(await status('/leave-and-call/edit', 'none'), 403);
   assert.equal(await status('/junior/edit', 'resident'), 200);
   assert.equal(await status('/senior-resident/edit', 'resident'), 403);
   assert.equal(await status('/ac/edit', 'admin'), 200);
@@ -283,7 +283,7 @@ test('history, inline diff, and restore as a new revision after one confirm', as
 
 test('history needs a member (resident or above, or an admin) who can read the page', async () => {
   const env = testEnv();
-  assert.equal((await handle(req('/leave-and-call/history'), env)).status, 403);
+  assert.ok((await (await handle(req('/leave-and-call/history'), env)).text()).includes('id="signin"'));
   assert.equal((await handle(req('/leave-and-call/history', { identity: 'none' }), env)).status, 403);
   assert.equal((await handle(req('/leave-and-call/history', { identity: 'resident' }), env)).status, 200);
   assert.equal((await handle(req('/leave-and-call/history', { identity: 'admin' }), env)).status, 200);
@@ -296,7 +296,7 @@ test('Recent changes lists only pages the reader may read', async () => {
   env.DB.raw.prepare("UPDATE revisions SET note = 'ZZACNOTE' WHERE body = 'ZZACTEXT'").run();
   setBody(env, 'junior', 'ZZRESTEXT');
   const as = async (identity) => (await handle(req('/changes', { identity }), env));
-  assert.equal((await as('signedout')).status, 403);
+  assert.ok((await (await as('signedout')).text()).includes('id="signin"'));
   const senior = await (await as('senior')).text();
   assert.ok(senior.includes('NTFGH Anaesthesia Duties'));
   assert.ok(!senior.includes('AC guide'));

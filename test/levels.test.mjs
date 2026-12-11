@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { handle, ROUTES } from '../src/app.js';
 import { canEdit, canRead, canSeeHistory, LEVEL_RANK } from '../src/levels.js';
-import { IDENTITIES, PEOPLE, PRIVATE, PUBLIC, pagesOf, plantMarkers, req, revisionsOf, testEnv } from './helpers.mjs';
+import { IDENTITIES, PEOPLE, PRIVATE, pagesOf, plantMarkers, req, revisionsOf, testEnv } from './helpers.mjs';
 
 // Paths to request for each route in src/app.js ROUTES. A new route without an entry here fails the first test.
 // Revision paths include one that asks a page for another page's revision (it must not be found).
@@ -86,10 +86,23 @@ test('level matrix: no marker reaches a lower level, on any route or method', as
           assert.equal(res.headers.get('Cache-Control'), getAnswer.cc, `${where}: same Cache-Control as GET`);
           assert.equal(res.headers.get('X-Robots-Tag'), getAnswer.robots, `${where}: same X-Robots-Tag as GET`);
         }
+        assert.equal(res.headers.get('Cache-Control'), PRIVATE, `${where}: never stored`);
+        // Signed out: the one sign-in view for every address and method, whatever is or is not there.
+        if (!who) {
+          assert.equal(res.status, ['GET', 'HEAD'].includes(method) ? 200 : 403, where);
+          if (method !== 'HEAD') assert.ok(body.includes('id="signin"') && !body.includes('guide-card'), `${where}: the sign-in view`);
+          checked++;
+          continue;
+        }
         if (res.status === 405) assert.ok(res.headers.get('Allow'), `${where}: 405 says what is allowed`);
         if (!routed) assert.ok([404, 405].includes(res.status), `${where}: ${res.status}`);
         const slug = pathname.split('/')[1];
         const target = pages.find((p) => p.slug === slug);
+        if (routed && slug === 'baby-mo') {
+          assert.ok([302, 303].includes(res.status), `${where}: retired (${res.status})`);
+          checked++;
+          continue;
+        }
         if (routed && method === 'GET' && target && pathname === `/${slug}` && slug !== 'home') {
           const readable = canRead(who, target);
           assert.equal(res.status, readable ? 200 : 403, where);
@@ -105,12 +118,11 @@ test('level matrix: no marker reaches a lower level, on any route or method', as
         if (routed && target && canRead(who, target) && !canSeeHistory(who, target) && /\/(history|rev\/\d+)$/.test(pathname)) {
           assert.equal(res.status, 403, `${where}: history needs a member who can read the page`);
         }
-        if (routed && pathname === '/changes' && (!who || who.rank < 1)) assert.equal(res.status, 403, `${where}: changes need a member`);
+        if (routed && pathname === '/changes' && who.rank < 1) assert.equal(res.status, 403, `${where}: changes need a member`);
         if (routed && target && canRead(who, target) && !canEdit(who, target) && /\/(edit|restore)$/.test(pathname)) {
           assert.equal(res.status, 403, `${where}: a reader who may not edit is refused`);
         }
         if (res.status < 300 || res.status >= 400) assert.match(res.headers.get('Content-Security-Policy') || '', /script-src 'self'/, where);
-        if (who) assert.equal(res.headers.get('Cache-Control'), PRIVATE, `${where} signed in`);
         checked++;
       }
     }
@@ -121,24 +133,11 @@ test('level matrix: no marker reaches a lower level, on any route or method', as
 test('admins read every page whatever their level', async () => {
   const env = testEnv();
   const markers = plantMarkers(env);
-  for (const p of pagesOf(env).filter((x) => x.slug !== 'home')) {
+  for (const p of pagesOf(env).filter((x) => !['home', 'baby-mo'].includes(x.slug))) {
     const res = await handle(new Request(`https://guides.anantf.com/${p.slug}`, { headers: { Cookie: '__Secure-ntf_sid=tok-admin' } }), env);
     assert.equal(res.status, 200, p.slug);
     assert.ok((await res.text()).includes(markers[p.slug]), p.slug);
   }
-});
-
-test('open pages are cacheable for signed-out readers; locked pages never', async () => {
-  const env = testEnv();
-  plantMarkers(env);
-  for (const p of pagesOf(env).filter((x) => x.slug !== 'home')) {
-    const res = await handle(req(`/${p.slug}`), env);
-    const cc = res.headers.get('Cache-Control');
-    if (p.read_level === 'open') assert.equal(cc, PUBLIC, p.slug);
-    else assert.equal(cc, PRIVATE, p.slug);
-  }
-  const home = await handle(req('/'), env);
-  assert.equal(home.headers.get('Cache-Control'), PUBLIC);
 });
 
 test('a level typo locks the page rather than opening it', () => {
@@ -147,27 +146,19 @@ test('a level typo locks the page rather than opening it', () => {
   assert.equal(LEVEL_RANK.open, -1);
 });
 
-// When ntf-id fails or hangs, open pages are still served (as to a signed-out reader, but never cached); locked pages,
-// history and every change answer 503 with no text.
+// When ntf-id fails or hangs nobody can be told apart from signed out, so nothing is served: "try again", never a page.
 for (const [label, ID] of [
   ['fails', { async sessionAndCookie() { throw new Error('down'); } }],
   ['hangs', { sessionAndCookie() { return new Promise(() => {}); } }],
 ]) {
-  test(`the sign-in check ${label}: open pages still open, locked ones and changes ask to try again`, async () => {
+  test(`the sign-in check ${label}: every address asks to try again`, async () => {
     const env = testEnv({ ID, ID_TIMEOUT_MS: 50 });
     const markers = plantMarkers(env);
-    for (const path of ['/', '/leave-and-call', '/baby-mo']) {
-      const res = await handle(req(path, { identity: 'consultant' }), env);
-      assert.equal(res.status, 200, path);
-      assert.equal(res.headers.get('Cache-Control'), PRIVATE, path);
-      const body = await res.text();
-      for (const p of pagesOf(env)) if (p.read_level !== 'open') assert.ok(!body.includes(markers[p.slug]), path);
-      assert.ok(body.includes('sign-in check'), `${path} says the sign-in check did not answer`);
-    }
-    for (const path of ['/ac', '/junior', '/any-member', '/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
+    for (const path of ['/', '/leave-and-call', '/settings', '/ac', '/junior', '/any-member', '/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
       const res = await handle(req(path, { identity: 'consultant' }), env);
       assert.equal(res.status, 503, path);
       const body = await res.text();
+      assert.ok(body.includes('sign-in check') && !body.includes('guide-card'), path);
       for (const m of Object.values(markers)) assert.ok(!body.includes(m), path);
     }
     const save = await handle(req('/leave-and-call/edit', { identity: 'consultant', method: 'POST', form: { body: 'x', action: 'save', section: '', base_rev: '1' } }), env);
