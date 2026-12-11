@@ -225,7 +225,7 @@ test('the diff says Removed and Added in words for screen readers', async () => 
 test('a locked card says it is locked in words; a card the reader can open does not', async () => {
   const env = testEnv();
   const out = await (await get(env, '/')).text();
-  assert.ok(/<a href="\/junior">Junior guide<span class="app-sr"> \(locked\)<\/span><\/a>/.test(out), 'locked card');
+  assert.ok(/<a href="\/junior">NTFGH Anaesthesia Duties<span class="app-sr"> \(locked\)<\/span><\/a>/.test(out), 'locked card');
   assert.ok(!/href="\/leave-and-call">[^<]*<span class="app-sr">/.test(out));
   const res = await (await get(env, '/', 'resident')).text();
   assert.ok(!/href="\/junior">[^<]*<span class="app-sr">/.test(res));
