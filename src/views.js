@@ -2,7 +2,7 @@
 // escaped or drawn by render.js; nothing here builds HTML from unescaped input.
 
 import { CORE_UI, CORE_WIKI, esc, KIT } from './http.js';
-import { isLocked, isMember, memberLevelLabel } from './levels.js';
+import { isMember, memberLevelLabel } from './levels.js';
 import { createViews } from 'app-wiki';
 
 const V = createViews({ changesSub: 'The latest 50 saves on the guides you can read.' });
@@ -137,20 +137,20 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 }
 
 function card(ctx, page, readable, renderInline) {
-  const locked = isLocked(page);
+  const locked = !readable;
   // The padlock is a picture; a screen reader hears "(locked)" in the link's name instead, only where it is locked.
-  const shut = locked && !readable ? '<span class="app-sr"> (locked)</span>' : '';
+  const shut = locked ? '<span class="app-sr"> (locked)</span>' : '';
   const title = `<h2 class="app-card-title guide-card-title">${locked ? `<span class="guide-lock">${ICON_LOCK}</span>` : ''}` +
     `<a href="/${esc(page.slug)}">${esc(page.title)}${shut}</a></h2>`;
   const summary = page.summary ? `<p class="guide-card-sub">${renderInline(page.summary)}</p>` : '';
   let extra = '';
-  if (locked && !readable) {
+  if (locked) {
     // Not a member yet: say which email to send to whoever adds them (their own, shown only to them).
     const send = !isMember(ctx.who) && ctx.who.email ? ` Send them the email you signed in with: ${ctx.who.email}.` : '';
     extra = `<p class="guide-card-note">For ${esc(LEVEL_FOR[page.read_level] || LEVEL_FOR.consultant)}. ` +
       `${esc(WHO_CAN_ADD[page.read_level] || WHO_CAN_ADD.consultant)}${esc(send)}</p>`;
   }
-  return `<li class="app-card guide-card${locked && !readable ? ' is-locked' : ''}">${title}${summary}${extra}</li>`;
+  return `<li class="app-card guide-card${locked ? ' is-locked' : ''}">${title}${summary}${extra}</li>`;
 }
 
 // The public handbook lives on another site (open to everyone there): a card of its own, above this guide's.

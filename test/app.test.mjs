@@ -33,6 +33,9 @@ test('home: a senior resident sees who can add them to the AC guide only', async
   const body = await (await handle(req('/', { identity: 'senior' }), env)).text();
   assert.ok(body.includes('Signed in as Siti Rahman, Senior resident.'));
   assert.equal((body.match(/is-locked/g) || []).length, 1);
+  const withLockIcon = body.split('</li>').filter((card) => card.includes('class="guide-lock"'));
+  assert.equal(withLockIcon.length, 1);
+  assert.ok(withLockIcon[0].includes('href="/ac"'));
   assert.ok(body.includes('Any consultant member or an admin can add you.'));
   assert.ok(!body.includes('Sign in with Google'));
   assert.ok(body.includes('id.anantf.com/signout?return='));
@@ -43,6 +46,7 @@ test('home: signed in but not added sees all four locked with who can add them',
   const body = await (await handle(req('/', { identity: 'none' }), env)).text();
   assert.ok(body.includes(', not a member yet.'));
   assert.equal((body.match(/is-locked/g) || []).length, 4);
+  assert.equal((body.match(/class="guide-lock"/g) || []).length, 4);
   assert.ok(body.includes('Any member (MOPEX or above) or an admin can add you.'));
 });
 

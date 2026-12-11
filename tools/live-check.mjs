@@ -43,8 +43,10 @@ for (const who of Object.keys(RANK)) {
   const home = await fetch(`${base}/`, { headers, redirect: 'manual' });
   const homeText = await home.text();
   const locked = (homeText.match(/is-locked/g) || []).length;
+  const lockIcons = (homeText.match(/class="guide-lock"/g) || []).length;
   const expectLocked = Object.values(PAGES).filter((r) => r > RANK[who]).length;
   ok(home.status === 200 && locked === expectLocked, `${who}: home 200, ${locked} locked cards (want ${expectLocked})`);
+  ok(lockIcons === expectLocked, `${who}: ${lockIcons} visible lock icons (want ${expectLocked})`);
   ok(/script-src 'self'/.test(home.headers.get('Content-Security-Policy') || ''), `${who}: home has the CSP`);
   const order = ['/junior', 'https://mo.anantf.com/guide/', '/senior-resident'].map((h) => homeText.indexOf(`href="${h}"`));
   ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], `${who}: handbook card between the duties and senior resident guides`);
