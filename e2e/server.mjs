@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { handle } from '../src/app.js';
 import { fakeD1 } from '../test/d1.mjs';
 import { PEOPLE } from '../test/helpers.mjs';
+import { fetchMoModule } from '../test/mo-fixture.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2] || process.env.E2E_PORT || 4392);
@@ -45,6 +46,7 @@ function seed() {
   set('home', 'Made-up welcome line.');
   env = {
     DB,
+    fetchMoModule, // the handbook's made-up module, so no test asks mo.anantf.com
     // The sign-in site on another origin, as id.anantf.com is (its /signin and /signout below, by the Host asked for).
     ID_ORIGIN: `http://127.0.0.1:${PORT}`,
     BOT_WRITES: 'on',

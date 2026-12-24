@@ -1,7 +1,9 @@
 // The guides shell in a browser: app-ui's router with app-wiki's screens over the guides Worker (e2e/server.mjs).
 // Back/scroll tests tap the bar's Back in place and open links with el.click(): Playwright's click scrolls its target
 // into view first, which would hide a lost scroll.
-import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same } from './helpers.mjs';
+import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same, inMarkdown } from './helpers.mjs';
+
+test.beforeEach(({ page }) => inMarkdown(page));
 
 test('the shell starts on the server-drawn page and opens the next guide as a screen, no page load', async ({ page }) => {
   await signIn(page);

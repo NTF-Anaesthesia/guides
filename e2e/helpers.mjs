@@ -46,3 +46,7 @@ export const drafts = (page) => page.evaluate(() => Object.fromEntries(Object.ke
 export const store = (page, k) => page.evaluate((key) => sessionStorage.getItem(key), k);
 // someone else saves the page meanwhile (the consultant, through the server; for conflicts)
 export const otherSave = (page, slug, text) => page.request.post(`/~edit/${slug}`, { data: text });
+// The edit screens open in the plain Markdown box (the mode last picked is kept in the browser), for tests that type into it.
+export const inMarkdown = (page) => page.addInitScript(() => {
+  try { localStorage.setItem('wk-ed-mode', 'markdown'); } catch { /* a browser's own error page has none */ }
+});

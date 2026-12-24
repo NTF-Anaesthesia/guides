@@ -6,10 +6,11 @@
 import { createWiki, intOrNull, parseSection, renderInline, MAX_BODY_BYTES } from 'app-wiki';
 import { canEdit, canEditMo, canRead, canSeeHistory, isMember, readableLevels } from './levels.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
-import { moTextError, validMoAddress } from './mo-edits.js';
+import { MAX_MO_TOPIC_TEXT, moTextError, moTopicBlocksError, validMoAddress, validMoTopicAddress } from './mo-edits.js';
+import { loadMoTopic, markdownToBlocks } from './mo-topic.js';
 import { partHeaders } from 'app-wiki';
 import {
-  changesView, conflictView, editMoView, editView, historyView, homeView, lockedView, messageView, moQueueView, pageView,
+  changesView, conflictView, editMoTopicView, editMoView, editView, historyView, homeView, lockedView, messageView, moQueueView, pageView,
   renderGuideMarkdown, restoreView, revisionView, settingsView, signInView,
 } from './views.js';
 
@@ -19,7 +20,7 @@ export { MAX_BODY_BYTES };
 const wikiOptions = { space: 'guides', canRead, canEdit, canSeeHistory, canSeeChanges: isMember, readableLevels };
 const wiki = createWiki(wikiOptions);
 
-// app-wiki 0.2.0 selects only its standard page columns. Supply the Guides edit tag to its synchronous policy hook.
+// app-wiki 0.3.0 selects only its standard page columns. Supply the Guides edit tag to its synchronous policy hook.
 async function wikiForPage(db, slug) {
   const row = await db.prepare('SELECT edit_tag FROM pages WHERE space = ? AND slug = ?').bind(wikiOptions.space, slug).first();
   if (!row?.edit_tag) return wiki;
@@ -32,6 +33,7 @@ async function wikiForPage(db, slug) {
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const RESERVED = new Set(['changes', 'settings', 'edit-mo']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
+const MAX_MO_FORM_BYTES = 1_200_000; // a topic's old and new text, 64000 characters each, at up to 9 bytes a character
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
 // Pages taken off the site: no card, no line in Recent changes, and every address of theirs sends a signed-in member to
 // the page that replaced them (anyone who is not a member goes home). The page and its history stay in the database:
@@ -279,15 +281,15 @@ function sameOrigin(ctx) {
   return site ? site === 'same-origin' : origin === ctx.origin;
 }
 
-async function readForm(ctx) {
+async function readForm(ctx, max = MAX_FORM_BYTES) {
   const len = Number(ctx.request.headers.get('Content-Length') || 0);
-  if (len > MAX_FORM_BYTES) return { tooBig: true };
+  if (len > max) return { tooBig: true };
   const type = ctx.request.headers.get('Content-Type') || '';
   if (!/^application\/x-www-form-urlencoded/i.test(type)) return { bad: true };
   try {
     const raw = await ctx.request.text();
-    if (raw.length > MAX_FORM_BYTES) return { tooBig: true };
-    return { form: new URLSearchParams(raw) };
+    if (raw.length > max) return { tooBig: true };
+    return { form: new URLSearchParams(raw), size: raw.length };
   } catch {
     return { bad: true };
   }
@@ -297,22 +299,84 @@ function moError(ctx, text, status = 400) {
   return reply(ctx, messageView(ctx, status === 403 ? 'Not allowed' : 'MO edits', text), { status });
 }
 
-async function moForm(ctx) {
+async function moForm(ctx, max) {
   if (!sameOrigin(ctx)) return { res: moError(ctx, 'That request did not come from this site.', 403) };
-  const { form, tooBig } = await readForm(ctx);
+  const { form, size, tooBig } = await readForm(ctx, max);
   if (!form) return { res: moError(ctx, tooBig ? 'That form is too long.' : 'Send a form from this site.', tooBig ? 413 : 400) };
-  return { form };
+  return { form, size };
 }
 
-function editMo(ctx) {
+function editMo(ctx, env) {
+  const mode = ctx.query.get('mode') || 'field';
+  if (mode === 'topic') return editMoTopic(ctx, env);
+  if (mode !== 'field') return moError(ctx, UNKNOWN_MODE);
   const fields = { page: ctx.query.get('page'), src: ctx.query.get('src'), oldText: ctx.query.get('quote') };
   if (!validMoAddress(fields)) return moError(ctx, 'Open an edit link from the handbook with a topic, field and quote.');
   return reply(ctx, editMoView(ctx, fields));
 }
 
+const UNKNOWN_MODE = 'Open an edit link from the handbook: this kind of edit is not known here.';
+const TOPIC_ERR = {
+  missing: 'The handbook has no such topic. It may have been renamed or removed.',
+  unavailable: 'The handbook could not be read just now. Please try again in a minute.',
+};
+
+// The live topic, or { error, status } in words. env.fetchMoModule: the tests' offline stand-in for the handbook.
+async function liveTopic(env, src) {
+  try {
+    return { topic: await loadMoTopic(src, env.fetchMoModule) };
+  } catch (e) {
+    if (!TOPIC_ERR[e?.code]) throw e;
+    if (e.code === 'unavailable') console.error('guides:', e.message);
+    return { error: TOPIC_ERR[e.code], status: e.code === 'missing' ? 404 : 503 };
+  }
+}
+
+async function editMoTopic(ctx, env) {
+  const fields = { page: ctx.query.get('page'), src: ctx.query.get('src'), oldText: '' };
+  if (!validMoTopicAddress(fields)) return moError(ctx, 'Open an edit link from the handbook with a topic.');
+  const { topic, error, status } = await liveTopic(env, fields.src);
+  if (error) return moError(ctx, error, status);
+  if (topic.markdown.length > MAX_MO_TOPIC_TEXT) return moError(ctx, 'This topic is too long to edit here.');
+  return reply(ctx, editMoTopicView(ctx, { ...fields, oldText: topic.markdown }));
+}
+
+// A whole topic. Whatever is wrong with the text, the form comes back with the member's text still in it.
+async function submitMoTopic(ctx, env, form) {
+  const lines = (name) => form.get(name)?.replace(/\r\n?/g, '\n');
+  // The handbook takes no tab characters; its Markdown reads one as four spaces.
+  const fields = { page: form.get('page'), src: form.get('src'), oldText: lines('old_text'), newText: lines('new_text')?.replace(/\t/g, '    '), note: lines('note') || '' };
+  if (!validMoTopicAddress(fields) || fields.newText == null) return moError(ctx, 'The topic or its text is invalid.');
+  const again = (error, status = 400) => reply(ctx, editMoTopicView(ctx, { ...fields, error }), { status });
+  const textError = moTextError(fields, MAX_MO_TOPIC_TEXT);
+  if (textError) return again(textError);
+  const { topic, error, status } = await liveTopic(env, fields.src);
+  if (error) return again(error, status);
+  // A locked block's id holds its place and a hash of its content, so this also catches a quiz that was changed or swapped
+  // upstream. Text made from an older topic cannot be read against this one.
+  if (topic.markdown !== fields.oldText) {
+    return again('The handbook changed this topic after you opened it, so nothing was saved. Open the topic again and copy your changes over.', 409);
+  }
+  let blocks;
+  try {
+    blocks = markdownToBlocks(fields.newText, topic.blocks);
+  } catch (e) {
+    if (e?.code !== 'rejected') throw e;
+    return again(e.message);
+  }
+  const blocksError = moTopicBlocksError(fields.oldText, topic.blocks, blocks);
+  if (blocksError) return again(blocksError);
+  if (form.get('action') === 'preview') return reply(ctx, editMoTopicView(ctx, { ...fields, preview: true }));
+  return saveMo(ctx, env, { ...fields, mode: 'topic' });
+}
+
 async function submitMo(ctx, env) {
-  const { form, res } = await moForm(ctx);
+  const { form, size, res } = await moForm(ctx, MAX_MO_FORM_BYTES);
   if (res) return res;
+  const mode = form.get('mode') || 'field';
+  if (mode === 'topic') return submitMoTopic(ctx, env, form);
+  if (mode !== 'field') return moError(ctx, UNKNOWN_MODE);
+  if (size > MAX_FORM_BYTES) return moError(ctx, 'That form is too long.', 413);
   let oldText = form.get('old_text');
   if (form.has('quote')) {
     try { oldText = JSON.parse(form.get('quote')); } catch { return moError(ctx, 'The old text is invalid.'); }
@@ -326,19 +390,23 @@ async function submitMo(ctx, env) {
   // Use a plain error page for oversized or invalid text, before drawing a diff.
   if (error) return moError(ctx, error);
   if (form.get('action') === 'preview') return reply(ctx, editMoView(ctx, { ...fields, preview: true }));
+  return saveMo(ctx, env, { ...fields, mode: 'field' });
+}
+
+async function saveMo(ctx, env, { mode, page, src, oldText, newText, note }) {
   if (botBlocked(ctx, env)) return moError(ctx, 'Test member writes are switched off.', 403);
   const { id, email, admin } = ctx.who;
   if (!Number.isSafeInteger(id) || !email) return moError(ctx, 'A member account is required.', 403);
   const now = Date.now();
   await env.DB.prepare(
-    'INSERT INTO mo_edits (page, src, old_text, new_text, note, status, by_member, by_email, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).bind(fields.page, fields.src, oldText, fields.newText, fields.note || null, admin ? 'approved' : 'waiting', id, email, now, now).run();
+    'INSERT INTO mo_edits (mode, page, src, old_text, new_text, note, status, by_member, by_email, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).bind(mode, page, src, oldText, newText, note || null, admin ? 'approved' : 'waiting', id, email, now, now).run();
   return landAt(ctx, new URL('/edit-mo/queue', ctx.origin));
 }
 
 async function moQueue(ctx, env) {
   const { results } = await env.DB.prepare(
-    'SELECT id, page, src, old_text, new_text, note, status, by_member, by_email, updated FROM mo_edits ORDER BY id DESC LIMIT 50',
+    'SELECT id, mode, page, src, old_text, new_text, note, status, by_member, by_email, updated FROM mo_edits ORDER BY id DESC LIMIT 50',
   ).all();
   return reply(ctx, moQueueView(ctx, results));
 }

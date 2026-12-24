@@ -133,9 +133,9 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="${CORE_UI}ui/gestures/screens.css">
 <link rel="stylesheet" href="${CORE_UI}ui/gestures/list.css"><link rel="stylesheet" href="${CORE_UI}ui/gestures/settings.css">
-<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=12">
+<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=13">
 <link rel="modulepreload" href="${CORE_UI}ui/router.js"><link rel="modulepreload" href="${CORE_WIKI}screens/index.js">
-<script type="module" src="/app.js?v=12"></script>
+<script type="module" src="/app.js?v=13"></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="${esc(title)}">${body}</section></main></body></html>`;
 }
@@ -255,15 +255,40 @@ export function editMoView(ctx, { page, src, oldText, newText = oldText, note = 
 <input type="hidden" name="quote" value="${esc(JSON.stringify(oldText))}">
 <label class="app-field"><span class="app-field-label">New text</span>
 <textarea class="app-input guide-box" name="new_text" rows="8" maxlength="${MAX_MO_TEXT}">\n${esc(newText)}</textarea></label>
-<label class="app-field"><span class="app-field-label">Private note (optional)</span>
+${moFormEnd({ oldText, newText, note, preview })}`,
+  });
+}
+
+// A whole topic, in the visual editor (public/app.js puts it on the box; without it the box takes the Markdown).
+export function editMoTopicView(ctx, { page, src, oldText, newText = oldText, note = '', preview = false, error = '' }) {
+  const live = `/edit-mo?${new URLSearchParams({ mode: 'topic', page, src })}`;
+  return layout(ctx, {
+    title: 'Edit an MO topic',
+    back: true,
+    body: `<h1 class="app-large-title">Edit an MO topic</h1>
+${error ? `<div class="guide-error" role="alert"><p>${esc(error)} Your text is still below.</p><p><a href="${esc(live)}" target="_blank" rel="noopener">Open the live topic in a new tab</a></p></div>` : ''}
+<p class="app-text">Topic <strong>${esc(page)}</strong> · <code>${esc(src)}</code></p>
+<p class="app-text">Quizzes, checklists, drug cards and other special blocks are locked: you can move them, not change them.</p>
+<form method="post" action="/edit-mo">
+<input type="hidden" name="mode" value="topic">
+<input type="hidden" name="page" value="${esc(page)}"><input type="hidden" name="src" value="${esc(src)}">
+<input type="hidden" name="old_text" value="${esc(oldText)}">
+<label class="app-field"><span class="app-field-label">Topic text</span>
+<textarea class="app-input guide-box" name="new_text" rows="20" data-wiki-editor="topic">\n${esc(newText)}</textarea></label>
+${moFormEnd({ oldText, newText, note, preview })}`,
+  });
+}
+
+// The end of both MO forms: the note, what gets published, the buttons, and the diff after Preview.
+function moFormEnd({ oldText, newText, note, preview }) {
+  return `<label class="app-field"><span class="app-field-label">Private note (optional)</span>
 <textarea class="app-input" name="note" rows="3" maxlength="${MAX_MO_NOTE}">\n${esc(note)}</textarea></label>
 <p class="app-text">Approved new words are published by design; the free note and who sent it never are.</p>
 <div class="app-btn-row"><button class="app-btn app-btn--primary" type="submit" name="action" value="submit">Submit edit</button>
 <button class="app-btn app-btn--outline" type="submit" name="action" value="preview" formaction="/edit-mo#preview">Preview diff</button>
 <a class="app-btn app-btn--plain" href="/edit-mo/queue">MO edit queue</a></div>
 </form>` + (preview ? `<section class="guide-preview" id="preview"><h2 class="app-section-header">Diff preview</h2>
-${diffHtml(foldDiff(lineDiff(oldText, newText)))}</section>` : ''),
-  });
+${diffHtml(foldDiff(lineDiff(oldText, newText)))}</section>` : '');
 }
 
 export function moQueueView(ctx, rows) {
@@ -276,7 +301,7 @@ export function moQueueView(ctx, rows) {
 <button class="app-btn app-btn--outline" type="submit" name="action" value="decline">Decline</button>
 </form>` : '';
     return `<li class="app-card"><details>
-<summary>${esc(row.page)} · ${esc(row.src)} · ${esc(row.status)} · ${esc(fmtDateTime(row.updated))}</summary>
+<summary><span class="app-badge app-badge--ink">${row.mode === 'topic' ? 'Topic' : 'Field'}</span> ${esc(row.page)} · ${esc(row.src)} · ${esc(row.status)} · ${esc(fmtDateTime(row.updated))}</summary>
 <h2 class="app-section-header">Old text</h2><pre class="guide-mo-text">${esc(row.old_text)}</pre>
 <h2 class="app-section-header">New text</h2><pre class="guide-mo-text">${esc(row.new_text)}</pre>
 ${privateFields ? `<p class="app-text">Submitted by ${esc(row.by_email)}</p>` : ''}
@@ -291,7 +316,7 @@ ${actions}</details></li>`;
   });
 }
 
-// app-wiki 0.2.0's page view has no renderer options. Use the shared page helpers with Guides' callout labels.
+// app-wiki 0.3.0's page view has no renderer options. Use the shared page helpers with Guides' callout labels.
 export function pageView(ctx, { page, rev, editable, history, saved, restored, unchanged }) {
   const editHref = editable ? PATHS.edit(page.slug) : '';
   const toc = [];

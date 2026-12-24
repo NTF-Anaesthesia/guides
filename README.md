@@ -51,6 +51,7 @@ or a shared link always gets a whole page.
 | `GET /changes` | Recent changes, for members. |
 | `GET /settings` | Settings: Version, Check for updates, About (app core's settings screen). No page text. |
 | `GET /edit-mo?page=<topic>&src=<field>&quote=<old-text>`, `POST /edit-mo` | Preview and propose a handbook edit. Admins and members with the `mo-editor` tag can submit. |
+| `GET /edit-mo?mode=topic&page=<title>&src=<module>/<topic>`, `POST /edit-mo` | The same for a whole topic, in the visual editor. |
 | `GET /edit-mo/queue`, `POST /edit-mo/queue` | Admins and MO editors can see recent proposals. Admins can approve or decline waiting edits. |
 
 A link-preview fetcher (WhatsApp, Telegram and the like) has no session, so it gets the sign-in view: a neutral card.
@@ -58,6 +59,10 @@ A link-preview fetcher (WhatsApp, Telegram and the like) has no session, so it g
 Open handbook edit links while signed in. Guides stores the exact old quote supplied by the handbook link so a
 publisher can compare it to the source field before applying a proposal. An admin submission starts approved.
 Other submissions wait for review. Notes and submitter emails are visible in the queue to admins and the submitter.
+
+A whole-topic edit (`mode=topic`) starts from the live module at `https://mo.anantf.com/guide/js/content/`, read as data
+and never run (`src/mo-topic.js`). Quizzes, checklists, drug cards and the like are locked blocks: they can move, not go. A submission is
+checked against the live topic again; a refused one gives the form back with the text still in it.
 
 ## Deploy
 
