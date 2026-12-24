@@ -14,6 +14,8 @@ const CODE = '(?<!`)(`+)(?!`)[^`](?:[\\s\\S]*?[^`])??\\1(?!`)';
 const CAPTION = /^Table: (?=\S)/;
 const DELIMITER = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;
 const LIST_ITEM = /^(?:([-*+])|(\d{1,9})([.)]))(?:\s+(.*))?$/;
+// "**Title** — text" or "**Title**: text"; the wiki's editor may write the spaces as &#x20; or &#xa0;
+const STEP = /^\*\*([^*]+)\*\*(?:(?:(?: |&#x(?:20|a0);)—|:)(?: |&#x(?:20|a0);)([\s\S]+))?$/i;
 const FENCE = /^(:{3,})\s*(.*)$/;
 
 const reject = message => { throw Object.assign(new Error(message), { code: 'rejected' }); };
@@ -51,10 +53,63 @@ function hash8(block) {
 // ---------------------------------------------------------------- inline text
 // The guide has no backslash escapes, so they exist only in the Markdown (one at a line's end is a hard break). Code
 // spans are left alone, as in CommonMark.
-const unescapeText = text => text.replace(new RegExp(`${CODE}|\\\\(${PUNCT}|\n)`, 'g'), (all, ticks, char) => char ?? all);
+const REF = '&#(?:x([0-9a-f]+)|([0-9]+));';
+const ESCAPED = new RegExp(`${CODE}|\\\\(${PUNCT}|\n)|${REF}`, 'gi');
+
+// The wiki's editor writes some characters beside bold text, and spaces at the edge of a line, as &#x72; or &#xa0;.
+function character(hex, decimal) {
+  const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10);
+  if ([0x09, 0x0a, 0x0d, 0x20, 0xa0].includes(code)) return ' ';
+  if (code < 0x20 || (code >= 0x7f && code < 0xa0) || (code >= 0xd800 && code < 0xe000) || !(code <= 0x10ffff)) {
+    reject('The text has a hidden control character. Delete it and type the words again.');
+  }
+  return String.fromCodePoint(code);
+}
+
+/**
+ * Where the text has ~~strikethrough~~ or *italic* marks, as { mark, at, length }. A mark is counted only where Markdown
+ * would read one, so "a * b", "2*3*4", "~5 to ~10" and snake_case are left alone.
+ */
+function emphasis(text) {
+  const masked = text.replace(new RegExp(`${CODE}|\\\\${PUNCT}|(?<=\\]\\()[^)\\s]*|https?://[^\\s)*~]*`, 'gi'), all => '.'.repeat(all.length));
+  const found = [];
+  const open = {};
+  for (const { 0: run, index: at } of masked.matchAll(/\*+|_+|~+/g)) {
+    const mark = run[0], length = run.length;
+    if (mark === '~' && length > 1) { found.push({ mark, at, length }); continue; }
+    if (mark === '*' && length % 2 === 0) continue; // bold
+    const before = masked[at - 1] ?? ' ', after = masked[at + length] ?? ' ';
+    const word = /[\p{L}\p{N}]/u;
+    // Between digits a mark is a sum (2*3*4), unless it closes a "*" that opened outside a word (*5*10)
+    if (/\d/.test(before) && /\d/.test(after) && !(mark === '*' && open[mark]?.outside)) continue;
+    // Inside a word on both sides, a mark is a sum or a name. Otherwise it opens before text and closes after it.
+    const outside = !word.test(before) || !word.test(after);
+    const opens = /\S/.test(after) && (word.test(after) || !word.test(before));
+    const closes = /\S/.test(before) && (word.test(before) || !word.test(after));
+    const start = open[mark];
+    // "*" may have one end inside a word (Fo*od*); "_" and a single "~" may not
+    const canClose = closes && (mark === '*' ? start?.outside || outside : !word.test(after));
+    if (start && canClose) {
+      found.push(start, { mark, at, length });
+      open[mark] = undefined;
+    } else if (opens && (mark === '*' || !word.test(before))) open[mark] = { mark, at, length, outside };
+  }
+  return found;
+}
+
+function unescapeText(text) {
+  const marks = emphasis(text);
+  if (marks.some(m => m.mark === '~')) reject('Remove strikethrough — the MO handbook does not draw crossed-out text.');
+  if (marks.length) reject('Remove italics — the MO handbook does not draw them. Use bold instead, or type \\* or \\_ for the character itself.');
+  // spaces at the edge of a line mean nothing, however they were written
+  return text.replace(ESCAPED, (all, ticks, char, hex, decimal) => char ?? (hex || decimal ? character(hex, decimal) : all))
+    .replace(/[ \t]*\n[ \t]*/g, '\n').trim();
+}
 
 function escapeText(text) {
-  return text.replace(new RegExp(`${CODE}|\\\\(?=${PUNCT})`, 'g'), (all, ticks) => ticks ? all : '\\\\')
+  const slashes = text.replace(new RegExp(`${CODE}|\\\\(?=${PUNCT})|&(?=#)|\n`, 'g'), (all, ticks) => ticks ? all : '\\' + all);
+  const marks = new Set(emphasis(slashes).flatMap(({ at, length }) => Array.from({ length }, (_, i) => at + i)));
+  return Array.from({ length: slashes.length }, (_, i) => (marks.has(i) ? '\\' : '') + slashes[i]).join('')
     // a line that would start a heading, list, quote or card
     .replace(/^(?=#{1,6}(?:\s|$)|[-+*](?:\s|$)|>|:{3})/gm, '\\')
     .replace(/^(\d{1,9})(?=[.)](?:\s|$))/gm, '$1\\');
@@ -188,12 +243,17 @@ function parse(md, context) {
   };
   const skipBlank = () => { while (at < end && !lines[at].body) at++; };
 
+  const noQuote = text => {
+    if (text.startsWith('>')) reject('Quote blocks are not supported. Remove the > at the start of the line. For “more than”, type \\> or put the value in `backticks`.');
+  };
+
   function paragraph() {
     const text = [];
     do {
       const { body } = lines[at];
       if (/^(?:`{3,}|~{3,})/.test(body)) reject('Code blocks are not supported. Use `value` inside a sentence.');
       if (/^(?:=+|-{2,}|(?:[-*_]\s*){3,})$/.test(body)) reject('Lines and underlined headings are not supported. Use ## for a heading.');
+      noQuote(body);
       text.push(body);
       at++;
     } while (at < end && !interrupts(at));
@@ -212,8 +272,12 @@ function parse(md, context) {
       if (!item[4]) reject('A list has an empty item. Fill it in or delete it.');
       if (/^(?:#{1,6}\s|:{3}|[-+*]\s|\d{1,9}[.)]\s|`{3}|~{3})/.test(item[4])) reject('A list item can only hold plain text.');
       const text = [item[4]];
+      noQuote(item[4]);
       at++;
-      while (at < end && lines[at].body && !LIST_ITEM.test(lines[at].body) && !interrupts(at)) text.push(lines[at++].body);
+      while (at < end && lines[at].body && !LIST_ITEM.test(lines[at].body) && !interrupts(at)) {
+        noQuote(lines[at].body);
+        text.push(lines[at++].body);
+      }
       if (at < end && lines[at].body && !LIST_ITEM.test(lines[at].body) && lines[at].indent >= inner) reject('A list item can only hold plain text.');
       raw.push(text.join('\n'));
       const after = at;
@@ -285,10 +349,12 @@ function parse(md, context) {
     const kind = info.split(/\s/, 1)[0] || 'note', title = unescapeText(info.slice(kind.length).trim());
     if (kind !== 'key' && !KINDS.includes(kind)) reject(`Unknown card kind "${kind.slice(0, 40)}". Use key, ${KINDS.join(', ')}.`);
     const rest = [...body];
-    const text = rest[0]?.t === 'p' ? rest.shift() : undefined;
+    const paragraphs = [];
+    while (rest[0]?.t === 'p') paragraphs.push(unescapeText(rest.shift().raw));
+    const text = paragraphs.join('\n'); // the guide draws a line break between them
     const items = rest[0]?.t === 'list' ? rest.shift() : undefined;
     if (rest.length || items?.ordered) {
-      reject('A card can hold one paragraph, then one bullet list. Move anything else outside the card, or use a folded section.');
+      reject('A card can hold paragraphs, then one bullet list. Move anything else outside the card, or use a folded section.');
     }
     if (kind === 'key') {
       if (title && !/^key points?$/i.test(title)) reject('The key points card has a fixed title. Remove yours, or choose another kind.');
@@ -296,20 +362,21 @@ function parse(md, context) {
       return { t: 'key', items: items.raw.map(unescapeText) };
     }
     if (!text && !items) reject('A card is empty. Add something to it or delete it.');
-    return { t: 'callout', kind, ...(title ? { title } : {}), ...(text ? { text: unescapeText(text.raw) } : {}),
+    return { t: 'callout', kind, ...(title ? { title } : {}), ...(text ? { text } : {}),
       ...(items ? { items: items.raw.map(unescapeText) } : {}) };
   }
 
   function steps(title, body) {
-    if (title) reject('A steps card has no title. Put a heading above it.');
-    if (body.length !== 1 || !body[0].ordered) reject('A steps card holds one numbered list and nothing else.');
-    return { t: 'steps', items: body[0].raw.map(raw => {
+    if (body.length !== 1 || body[0].t !== 'list') reject('A steps card holds one list and nothing else.');
+    const card = { t: 'steps', items: body[0].raw.map(raw => {
       const text = unescapeText(raw);
       // a plain step that only looks like "title: text" stays as it was
       if (context.plainSteps.has(text)) return text;
-      const m = /^\*\*([^*]+)\*\*(?:(?: — |: )([\s\S]+))?$/.exec(raw);
+      const m = STEP.exec(raw);
       return m ? { title: unescapeText(m[1]), ...(m[2] ? { text: unescapeText(m[2]) } : {}) } : text;
     }) };
+    // A steps block has no title (another card turned into steps may): keep the words as a heading above it.
+    return title ? [{ t: 'h', text: unescapeText(title) }, card] : [card];
   }
 
   /** Blocks up to the closing fence (or the end), with list and paragraph text still raw. */
@@ -331,7 +398,7 @@ function parse(md, context) {
         if (!text) reject('A heading is empty.');
         out.push({ t: 'h', text: unescapeText(text) });
         at++;
-      } else if (FENCE.test(body)) out.push(container(depth));
+      } else if (FENCE.test(body)) out.push(...[container(depth)].flat());
       else if (isTable(at)) {
         const caption = out.at(-1)?.t === 'p' && CAPTION.test(out.at(-1).raw) ? out.pop().raw.replace(CAPTION, '') : undefined;
         const parsed = table();

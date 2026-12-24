@@ -285,7 +285,7 @@ test('a topic edit is stored with its mode: waiting from an editor, approved fro
   assert.deepEqual([...queue.matchAll(/<summary><span class="[^"]*">(\w+)<\/span>/g)].map((m) => m[1]), ['Field', 'Topic', 'Topic']);
 });
 
-test('Preview shows the diff and stores nothing', async () => {
+test('Preview shows the cards and the diff, and stores nothing', async () => {
   const e = env();
   const res = await post(e, 'moeditor', await formFor({ action: 'preview' }), { path: `${PART}/edit-mo` });
   assert.equal(res.status, 200);
@@ -316,9 +316,10 @@ test('a refused topic edit gives the form back with the reason and the typed tex
   for (const [new_text, reason] of cases) {
     for (const action of ['submit', 'preview']) {
       const res = await post(e, 'admin', await formFor({ new_text, action }));
-      assert.equal(res.status, 400, String(reason));
+      // Preview draws the text with its problems; only a text too long to draw is refused there too
+      assert.equal(res.status, action === 'submit' || new_text.length > 64000 ? 400 : 200, String(reason));
       const html = await res.text();
-      assert.match(/<div class="guide-error" role="alert"><p>(.*?)<\/p>/.exec(html)[1], reason);
+      assert.match(/<div class="guide-error" role="alert">([\s\S]*?)<\/div>/.exec(html)[1], reason);
       assert.equal(boxOf(html), new_text);
       assert.equal(oldOf(html), markdown);
       assert.ok(html.includes('Synthetic note'));
@@ -347,7 +348,7 @@ test('a topic edit against a changed topic, or with the handbook down, stores no
 });
 
 test('quizzes that swap or change upstream make the edit stale, though their labels stay the same', async () => {
-  const quiz = (q) => `{ t: 'quiz', items: [{ q: '${q}', options: ['Yes', 'No'], answer: 0 }] }`;
+  const quiz = (q) => `{ t: 'quiz', id: 'made-up', items: [{ q: '${q}', options: ['Yes', 'No'], answer: 0, explain: 'Made up.' }] }`;
   const source = (...qs) => shaped(`[{ id: 'first-topic', blocks: [{ t: 'p', text: 'Intro.' }, ${qs.map(quiz)}] }]`);
   const { markdown } = await loadMoTopic(MO_SRC, async () => source('One?', 'Two?'));
   const form = await formFor({ old_text: markdown, new_text: `${markdown}\n\nMore.` });
@@ -382,9 +383,10 @@ test('size: a topic may be 64000 characters in any script; a field stays at 8000
 });
 
 test('moTopicBlocksError lets through only what the topic already said', () => {
-  const old = [{ t: 'p', text: 'a <b tag' }];
+  const old = [{ t: 'p', text: 'a <b>tag' }];
   assert.equal(moTopicBlocksError('', old, old), '');
-  assert.match(moTopicBlocksError('', old, [{ t: 'p', text: 'another <b tag' }]), /HTML/);
+  assert.match(moTopicBlocksError('', old, [{ t: 'p', text: 'another <b>tag' }]), /HTML/);
+  assert.equal(moTopicBlocksError('', old, [{ t: 'p', text: 'MAP <baseline' }, { t: 'p', text: 'then a -> b' }]), '', 'each text is read on its own');
 });
 
 test('migration 0008: edits stored before it are field edits', () => {

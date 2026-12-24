@@ -23,6 +23,22 @@ test('an MO editor previews and sends an edit, then an admin approves it', async
   await expect(top(page).locator('summary')).toContainText('approved');
 });
 
+test('a field edit the handbook would refuse is named, with the text kept', async ({ page }) => {
+  await signIn(page, 'moeditor');
+  await page.goto('/edit-mo?' + new URLSearchParams({ page: 'sample-topic', src: 'sections.0.text', quote: 'Original words' }));
+  const box = top(page).getByRole('textbox', { name: 'New text' });
+  await box.fill('Call 91234567.');
+  for (const name of ['Preview diff', 'Submit edit']) {
+    await top(page).getByRole('button', { name }).click();
+    await expect(top(page).locator('#preview')).toHaveCount(name === 'Preview diff' ? 1 : 0);
+    await expect(top(page).getByRole('alert')).toContainText('looks like a phone number');
+    await expect(box).toHaveValue('Call 91234567.');
+  }
+  await box.fill('MAP <baseline');
+  await top(page).getByRole('button', { name: 'Submit edit' }).click();
+  await expect(page).toHaveURL(/\/edit-mo\/queue$/);
+});
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 

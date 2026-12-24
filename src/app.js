@@ -6,8 +6,8 @@
 import { createWiki, intOrNull, parseSection, renderInline, MAX_BODY_BYTES } from 'app-wiki';
 import { canEdit, canEditMo, canRead, canSeeHistory, isMember, readableLevels } from './levels.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
-import { MAX_MO_TOPIC_TEXT, moTextError, moTopicBlocksError, validMoAddress, validMoTopicAddress } from './mo-edits.js';
-import { loadMoTopic, markdownToBlocks } from './mo-topic.js';
+import { MAX_MO_TOPIC_TEXT, moFieldProblems, moLengthError, moNewText, moTopicProblems, validMoAddress, validMoTopicAddress } from './mo-edits.js';
+import { loadMoTopic } from './mo-topic.js';
 import { partHeaders } from 'app-wiki';
 import {
   changesView, conflictView, editMoTopicView, editMoView, editView, historyView, homeView, lockedView, messageView, moQueueView, pageView,
@@ -20,7 +20,7 @@ export { MAX_BODY_BYTES };
 const wikiOptions = { space: 'guides', canRead, canEdit, canSeeHistory, canSeeChanges: isMember, readableLevels };
 const wiki = createWiki(wikiOptions);
 
-// app-wiki 0.3.0 selects only its standard page columns. Supply the Guides edit tag to its synchronous policy hook.
+// app-wiki 0.3.1 selects only its standard page columns. Supply the Guides edit tag to its synchronous policy hook.
 async function wikiForPage(db, slug) {
   const row = await db.prepare('SELECT edit_tag FROM pages WHERE space = ? AND slug = ?').bind(wikiOptions.space, slug).first();
   if (!row?.edit_tag) return wiki;
@@ -341,15 +341,15 @@ async function editMoTopic(ctx, env) {
   return reply(ctx, editMoTopicView(ctx, { ...fields, oldText: topic.markdown }));
 }
 
-// A whole topic. Whatever is wrong with the text, the form comes back with the member's text still in it.
+// A whole topic. Whatever is wrong with the text, the form comes back with the member's text still in it. Preview draws the
+// text with its problems above it; Submit saves nothing until there are none.
 async function submitMoTopic(ctx, env, form) {
   const lines = (name) => form.get(name)?.replace(/\r\n?/g, '\n');
-  // The handbook takes no tab characters; its Markdown reads one as four spaces.
-  const fields = { page: form.get('page'), src: form.get('src'), oldText: lines('old_text'), newText: lines('new_text')?.replace(/\t/g, '    '), note: lines('note') || '' };
+  const fields = { page: form.get('page'), src: form.get('src'), oldText: lines('old_text'), newText: moNewText(form.get('new_text')), note: lines('note') || '' };
   if (!validMoTopicAddress(fields) || fields.newText == null) return moError(ctx, 'The topic or its text is invalid.');
-  const again = (error, status = 400) => reply(ctx, editMoTopicView(ctx, { ...fields, error }), { status });
-  const textError = moTextError(fields, MAX_MO_TOPIC_TEXT);
-  if (textError) return again(textError);
+  const again = (error, status = 400) => reply(ctx, editMoTopicView(ctx, { ...fields, problems: [error].flat() }), { status });
+  const lengthError = moLengthError(fields, MAX_MO_TOPIC_TEXT);
+  if (lengthError) return again(lengthError);
   const { topic, error, status } = await liveTopic(env, fields.src);
   if (error) return again(error, status);
   // A locked block's id holds its place and a hash of its content, so this also catches a quiz that was changed or swapped
@@ -357,16 +357,9 @@ async function submitMoTopic(ctx, env, form) {
   if (topic.markdown !== fields.oldText) {
     return again('The handbook changed this topic after you opened it, so nothing was saved. Open the topic again and copy your changes over.', 409);
   }
-  let blocks;
-  try {
-    blocks = markdownToBlocks(fields.newText, topic.blocks);
-  } catch (e) {
-    if (e?.code !== 'rejected') throw e;
-    return again(e.message);
-  }
-  const blocksError = moTopicBlocksError(fields.oldText, topic.blocks, blocks);
-  if (blocksError) return again(blocksError);
-  if (form.get('action') === 'preview') return reply(ctx, editMoTopicView(ctx, { ...fields, preview: true }));
+  const problems = moTopicProblems(fields, topic);
+  if (form.get('action') === 'preview') return reply(ctx, editMoTopicView(ctx, { ...fields, problems, preview: true }));
+  if (problems.length) return again(problems);
   return saveMo(ctx, env, { ...fields, mode: 'topic' });
 }
 
@@ -383,13 +376,17 @@ async function submitMo(ctx, env) {
   }
   const fields = {
     page: form.get('page'), src: form.get('src'), oldText,
-    newText: form.get('new_text')?.replace(/\r\n?/g, '\n'), note: form.get('note')?.replace(/\r\n?/g, '\n') || '',
+    newText: moNewText(form.get('new_text')), note: form.get('note')?.replace(/\r\n?/g, '\n') || '',
   };
-  if (typeof oldText !== 'string' || !validMoAddress(fields)) return moError(ctx, 'The topic, field or old text is invalid.');
-  const error = moTextError(fields);
-  // Use a plain error page for oversized or invalid text, before drawing a diff.
-  if (error) return moError(ctx, error);
-  if (form.get('action') === 'preview') return reply(ctx, editMoView(ctx, { ...fields, preview: true }));
+  if (typeof oldText !== 'string' || !validMoAddress(fields) || fields.newText == null) {
+    return moError(ctx, 'The topic, field or text is invalid.');
+  }
+  const again = (problems) => reply(ctx, editMoView(ctx, { ...fields, problems }), { status: 400 });
+  const lengthError = moLengthError(fields);
+  if (lengthError) return again([lengthError]);
+  const problems = moFieldProblems(fields);
+  if (form.get('action') === 'preview') return reply(ctx, editMoView(ctx, { ...fields, problems, preview: true }));
+  if (problems.length) return again(problems);
   return saveMo(ctx, env, { ...fields, mode: 'field' });
 }
 

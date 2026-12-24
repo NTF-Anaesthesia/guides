@@ -1,5 +1,6 @@
 import { parseBlocks } from 'app-wiki';
-import { proseStrings, validTopicSrc } from './mo-topic.js';
+import { checkProseText, checkTopicBlocks, HTML_TAG } from './content-rules.js';
+import { markdownToBlocks, proseStrings, validTopicSrc } from './mo-topic.js';
 
 export const MAX_MO_TEXT = 8000;
 export const MAX_MO_TOPIC_TEXT = 64000;
@@ -7,8 +8,13 @@ export const MAX_MO_NOTE = 1000;
 
 // Allow the layout characters used by a multiline text box.
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
-const HTML_TAG = /<\/?[a-zA-Z!]/;
+// The publisher (mo's apply-edit) takes no control character in new text but the line break, so not a tab either.
+const NEW_TEXT_CONTROL = /[^\P{Cc}\n]/u;
 const HTTPS = /^https:\/\//i;
+
+/** New text as it is checked and saved, for a field and a topic: line breaks are \n, and a tab is four spaces, as the
+ *  handbook's Markdown reads it. */
+export const moNewText = (text) => text?.replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
 
 export function validMoAddress({ page, src, oldText }, max = MAX_MO_TEXT) {
   return Boolean(page?.trim() && page.length <= 256 && src?.trim() && src.length <= 512 &&
@@ -42,10 +48,19 @@ function httpsLinks(text) {
   return links;
 }
 
-export function moTextError({ oldText, newText, note }, max = MAX_MO_TEXT) {
-  if (newText == null || newText.length > max || note.length > MAX_MO_NOTE) return 'Check the length of the new text and note.';
-  if (CONTROL.test(newText) || CONTROL.test(note)) return 'Remove the control characters.';
-  if (HTML_TAG.test(newText)) return 'Remove the HTML tags from the new text.';
+/** Checked before anything else: a text this long is neither drawn nor compared. */
+export const moLengthError = ({ newText, note }, max = MAX_MO_TEXT) =>
+  (newText.length > max || note.length > MAX_MO_NOTE ? 'Check the length of the new text and note.' : '');
+
+const HTML_ERROR = 'Remove the HTML tags from the new text.';
+
+function moTextError({ oldText, newText, note }) {
+  if (NEW_TEXT_CONTROL.test(newText) || CONTROL.test(note)) return 'Remove the control characters.';
+  if (HTML_TAG.test(newText)) return HTML_ERROR;
+  return linkError(oldText, newText);
+}
+
+function linkError(oldText, newText) {
   // MO can render links in text that the Markdown parser treats as code.
   const oldRawLinks = rawHttpLinks(oldText);
   if ([...rawHttpLinks(newText)].some((link) => !oldRawLinks.has(link))) return 'Remove any new HTTP or HTTPS links.';
@@ -59,5 +74,36 @@ export function moTextError({ oldText, newText, note }, max = MAX_MO_TEXT) {
 export function moTopicBlocksError(oldText, oldBlocks, newBlocks) {
   const old = new Set(proseStrings(oldBlocks));
   const fresh = proseStrings(newBlocks).filter((text) => !old.has(text));
-  return moTextError({ oldText: [oldText, ...old].join('\n\n'), newText: fresh.join('\n\n'), note: '' }, Infinity);
+  if (fresh.some((text) => NEW_TEXT_CONTROL.test(text))) return 'Remove the control characters.';
+  // One text at a time, as apply-edit does: a "<" in one paragraph and a ">" in the next are no tag.
+  if (fresh.some((text) => HTML_TAG.test(text))) return HTML_ERROR;
+  return linkError([oldText, ...old].join('\n\n'), fresh.join('\n\n'));
+}
+
+const BLOCK_WORDS = {
+  p: 'paragraph', h: 'heading', key: 'key points', callout: 'callout', details: 'folded section', dl: 'definitions', check: 'checklist',
+};
+/** "#3(details)#0(p).text: message" (content-rules.js) -> "Block 4 (folded section), block 1 (paragraph): message" */
+function inWords(problem) {
+  const [, places, message] = /^((?:#\d+\(\w+\))*)[^:]*: ([\s\S]*)$/.exec(problem) || [null, '', problem];
+  const where = Array.from(places.matchAll(/#(\d+)\((\w+)\)/g), ([, i, t]) => `block ${Number(i) + 1} (${BLOCK_WORDS[t] || t})`).join(', ');
+  return where ? `B${where.slice(1)}: ${message}` : message;
+}
+
+const unique = (problems) => [...new Set(problems.filter(Boolean))];
+
+/** Everything the publisher would refuse in one field's new text, in words. An empty list: it may be saved. */
+export const moFieldProblems = (fields) => unique([moTextError(fields), ...checkProseText(fields.newText)]);
+
+/** The same for a whole topic, against the live one ({ blocks }) that `oldText` is the Markdown of. */
+export function moTopicProblems(fields, topic) {
+  const textError = moTextError(fields);
+  let blocks;
+  try {
+    blocks = markdownToBlocks(fields.newText, topic.blocks);
+  } catch (e) {
+    if (e?.code !== 'rejected') throw e;
+    return unique([textError, e.message]);
+  }
+  return unique([textError || moTopicBlocksError(fields.oldText, topic.blocks, blocks), ...checkTopicBlocks(blocks).map(inWords)]);
 }
