@@ -2,10 +2,14 @@
 // escaped or drawn by render.js; nothing here builds HTML from unescaped input.
 
 import { CORE_UI, CORE_WIKI, esc, KIT } from './http.js';
-import { isMember, memberLevelLabel } from './levels.js';
-import { createViews } from 'app-wiki';
+import { canEditMo, isMember, memberLevelLabel } from './levels.js';
+import { MAX_MO_NOTE, MAX_MO_TEXT } from './mo-edits.js';
+import { contentsHtml as wikiContentsHtml, createViews, diffHtml, foldDiff, lineDiff, PATHS, renderMarkdown, summaryText } from 'app-wiki';
 
 const V = createViews({ changesSub: 'The latest 50 saves on the guides you can read.' });
+
+export const renderGuideMarkdown = (text, options = {}) =>
+  renderMarkdown(text, { ...options, calloutLabels: { local: 'At NTFGH' } });
 
 // Lucide "settings" (ISC licence; the same drawing as app-ui's icons/lucide.js), in the bar; the link's name is "Settings".
 const ICON_SETTINGS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" ' +
@@ -129,9 +133,9 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="${CORE_UI}ui/gestures/screens.css">
 <link rel="stylesheet" href="${CORE_UI}ui/gestures/list.css"><link rel="stylesheet" href="${CORE_UI}ui/gestures/settings.css">
-<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=11">
+<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=12">
 <link rel="modulepreload" href="${CORE_UI}ui/router.js"><link rel="modulepreload" href="${CORE_WIKI}screens/index.js">
-<script type="module" src="/app.js?v=11"></script>
+<script type="module" src="/app.js?v=12"></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="${esc(title)}">${body}</section></main></body></html>`;
 }
@@ -167,17 +171,6 @@ function noticeHtml(slug, { saved = false, restored = false, unchanged = false }
   return `<p class="guide-notice" role="status"${saved || unchanged ? ' data-done="1"' : ''} data-slug="${esc(slug)}">${esc(text)}</p>`;
 }
 
-// A folded contents list for a long guide: the main headings (the shallowest rank among the page's sections), when
-// there are at least three. Built from the text this reader is already shown.
-function contentsHtml(toc) {
-  if (!toc || !toc.length) return '';
-  const top = Math.min(...toc.map((h) => h.depth));
-  const main = toc.filter((h) => h.depth === top);
-  if (main.length < 3) return '';
-  const items = main.map((h) => `<li><a href="#${esc(h.id)}">${esc(h.text || 'Section')}</a></li>`).join('');
-  return `<details class="guide-toc"><summary>Contents</summary><ol>${items}</ol></details>`;
-}
-
 export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canRead, saved = false, restored = false, unchanged = false }) {
   const who = `<p class="app-large-sub">Signed in as ${esc(ctx.who.name || ctx.who.email || 'member')}, ${esc(memberLevelLabel(ctx.who))}.</p>`;
   const introHtml = intro ? `<div class="app-text guide-intro">${renderMarkdown(intro.body)}</div>` : '';
@@ -189,7 +182,8 @@ export function homeView(ctx, { intro, cards, renderInline, renderMarkdown, canR
     title: 'Guides',
     body: `<h1 class="app-large-title">Guides</h1>${noticeHtml('home', { saved, restored, unchanged })}${who}${introHtml}` +
       `<ul class="guide-cards">${list}</ul>` +
-      (isMember(ctx.who) ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : ''),
+      (isMember(ctx.who) ? '<p class="guide-foot"><a href="/changes">Recent changes</a></p>' : '') +
+      (canEditMo(ctx.who) ? '<p class="guide-foot"><a href="/edit-mo/queue">MO edit queue</a></p>' : ''),
   });
 }
 
@@ -248,8 +242,83 @@ export function settingsView(ctx) {
   return layout(ctx, { title: 'Settings', back: true, body: SETTINGS_BODY });
 }
 
-// --- The wiki's screens, from app-wiki ---------------------------------------------------------------------------
-export const pageView = (ctx, d) => layout(ctx, V.page(d));
+export function editMoView(ctx, { page, src, oldText, newText = oldText, note = '', preview = false }) {
+  // JSON preserves line endings in the quote through browser form encoding.
+  return layout(ctx, {
+    title: 'Propose an MO edit',
+    back: true,
+    body: `<h1 class="app-large-title">Propose an MO edit</h1>
+<p class="app-text">Topic <strong>${esc(page)}</strong> · Field <code>${esc(src)}</code></p>
+<h2 class="app-section-header">Old text</h2><pre class="guide-mo-text">${esc(oldText)}</pre>
+<form method="post" action="/edit-mo">
+<input type="hidden" name="page" value="${esc(page)}"><input type="hidden" name="src" value="${esc(src)}">
+<input type="hidden" name="quote" value="${esc(JSON.stringify(oldText))}">
+<label class="app-field"><span class="app-field-label">New text</span>
+<textarea class="app-input guide-box" name="new_text" rows="8" maxlength="${MAX_MO_TEXT}">\n${esc(newText)}</textarea></label>
+<label class="app-field"><span class="app-field-label">Private note (optional)</span>
+<textarea class="app-input" name="note" rows="3" maxlength="${MAX_MO_NOTE}">\n${esc(note)}</textarea></label>
+<p class="app-text">Approved new words are published by design; the free note and who sent it never are.</p>
+<div class="app-btn-row"><button class="app-btn app-btn--primary" type="submit" name="action" value="submit">Submit edit</button>
+<button class="app-btn app-btn--outline" type="submit" name="action" value="preview" formaction="/edit-mo#preview">Preview diff</button>
+<a class="app-btn app-btn--plain" href="/edit-mo/queue">MO edit queue</a></div>
+</form>` + (preview ? `<section class="guide-preview" id="preview"><h2 class="app-section-header">Diff preview</h2>
+${diffHtml(foldDiff(lineDiff(oldText, newText)))}</section>` : ''),
+  });
+}
+
+export function moQueueView(ctx, rows) {
+  const items = rows.map((row) => {
+    const privateFields = ctx.who.admin || ctx.who.id === row.by_member;
+    const actions = ctx.who.admin && row.status === 'waiting'
+      ? `<form method="post" action="/edit-mo/queue" class="app-btn-row">
+<input type="hidden" name="id" value="${row.id}">
+<button class="app-btn app-btn--primary" type="submit" name="action" value="approve">Approve</button>
+<button class="app-btn app-btn--outline" type="submit" name="action" value="decline">Decline</button>
+</form>` : '';
+    return `<li class="app-card"><details>
+<summary>${esc(row.page)} · ${esc(row.src)} · ${esc(row.status)} · ${esc(fmtDateTime(row.updated))}</summary>
+<h2 class="app-section-header">Old text</h2><pre class="guide-mo-text">${esc(row.old_text)}</pre>
+<h2 class="app-section-header">New text</h2><pre class="guide-mo-text">${esc(row.new_text)}</pre>
+${privateFields ? `<p class="app-text">Submitted by ${esc(row.by_email)}</p>` : ''}
+${privateFields && row.note ? `<p class="app-text guide-mo-text">Private note — ${esc(row.note)}</p>` : ''}
+${actions}</details></li>`;
+  }).join('');
+  return layout(ctx, {
+    title: 'MO edit queue',
+    back: true,
+    body: '<h1 class="app-large-title">MO edit queue</h1>' +
+      (items ? `<ul class="guide-cards">${items}</ul>` : '<p class="app-text">No edits yet.</p>'),
+  });
+}
+
+// app-wiki 0.2.0's page view has no renderer options. Use the shared page helpers with Guides' callout labels.
+export function pageView(ctx, { page, rev, editable, history, saved, restored, unchanged }) {
+  const editHref = editable ? PATHS.edit(page.slug) : '';
+  const toc = [];
+  const text = rev ? renderGuideMarkdown(rev.body, { editHref, toc }) : '<p>No text yet.</p>';
+  const contents = wikiContentsHtml(toc);
+  const meta = rev?.at
+    ? `<p class="guide-meta">Last changed ${esc(fmtDate(rev.at))}${history && rev.author_name ? ` by ${esc(rev.author_name)}` : ''}.</p>`
+    : '';
+  const actions = [
+    editable ? `<a class="app-btn app-btn--outline app-btn--compact" href="${esc(editHref)}">Edit page</a>` : '',
+    history ? `<a class="app-btn app-btn--plain app-btn--compact" href="${esc(PATHS.history(page.slug))}">History</a>` : '',
+  ].join('');
+  const editMode = editable
+    ? '<div class="app-btn-row guide-page-actions"><button type="button" class="app-btn app-btn--outline app-btn--compact" data-edit-toggle aria-pressed="false">Edit mode</button></div>'
+    : '';
+  return layout(ctx, {
+    title: page.title,
+    back: true,
+    description: summaryText(page),
+    body: `<h1 class="app-large-title">${esc(page.title)}</h1>${editMode}${noticeHtml(page.slug, { saved, restored, unchanged })}${contents}
+<article class="app-text guide-text${editable ? ' is-editable' : ''}">${text}</article>` +
+      (contents ? '<p class="guide-top"><a href="#">Back to the top</a></p>' : '') + meta +
+      (actions ? `<div class="app-btn-row guide-actions">${actions}</div>` : ''),
+  });
+}
+
+// The remaining wiki screens come from app-wiki.
 export const editView = (ctx, d) => layout(ctx, V.edit(d));
 export const conflictView = (ctx, d) => layout(ctx, V.conflict(d));
 export const historyView = (ctx, d) => layout(ctx, V.history(d));

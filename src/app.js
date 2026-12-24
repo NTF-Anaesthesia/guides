@@ -3,22 +3,34 @@
 // address (so nothing says which pages exist). Past that gate, every route that can show page text checks the page's
 // read level (levels.js). Every answer is `private, no-store`.
 
-import { createWiki, parseSection, renderInline, renderMarkdown, MAX_BODY_BYTES } from 'app-wiki';
-import { canEdit, canRead, canSeeHistory, isLocked, isMember, readableLevels } from './levels.js';
+import { createWiki, intOrNull, parseSection, renderInline, MAX_BODY_BYTES } from 'app-wiki';
+import { canEdit, canEditMo, canRead, canSeeHistory, isMember, readableLevels } from './levels.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
+import { moTextError, validMoAddress } from './mo-edits.js';
 import { partHeaders } from 'app-wiki';
 import {
-  changesView, conflictView, editView, historyView, homeView, lockedView, messageView, pageView,
-  restoreView, revisionView, settingsView, signInView,
+  changesView, conflictView, editMoView, editView, historyView, homeView, lockedView, messageView, moQueueView, pageView,
+  renderGuideMarkdown, restoreView, revisionView, settingsView, signInView,
 } from './views.js';
 
 export { MAX_BODY_BYTES };
 // The wiki itself (pages, revisions, section merges, history, diffs, restore, Recent changes, Markdown) is app-wiki's;
 // guides supplies who may do what (levels.js) and draws the answers.
-const wiki = createWiki({ space: 'guides', canRead, canEdit, canSeeHistory, canSeeChanges: isMember, readableLevels });
+const wikiOptions = { space: 'guides', canRead, canEdit, canSeeHistory, canSeeChanges: isMember, readableLevels };
+const wiki = createWiki(wikiOptions);
+
+// app-wiki 0.2.0 selects only its standard page columns. Supply the Guides edit tag to its synchronous policy hook.
+async function wikiForPage(db, slug) {
+  const row = await db.prepare('SELECT edit_tag FROM pages WHERE space = ? AND slug = ?').bind(wikiOptions.space, slug).first();
+  if (!row?.edit_tag) return wiki;
+  return createWiki({
+    ...wikiOptions,
+    canEdit: (who, page) => canEdit(who, { ...page, edit_tag: row.edit_tag }),
+  });
+}
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const RESERVED = new Set(['changes', 'settings']);
+const RESERVED = new Set(['changes', 'settings', 'edit-mo']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
 // Pages taken off the site: no card, no line in Recent changes, and every address of theirs sends a signed-in member to
@@ -39,6 +51,10 @@ export const ROUTES = [
   { name: 'home', method: 'GET', match: (p) => (p === '/' ? {} : null), handler: home },
   { name: 'changes', method: 'GET', match: (p) => (p === '/changes' ? {} : null), handler: changes },
   { name: 'settings', method: 'GET', match: (p) => (p === '/settings' ? {} : null), handler: settings },
+  { name: 'editMo', method: 'GET', match: (p) => (p === '/edit-mo' ? {} : null), handler: editMo },
+  { name: 'submitMo', method: 'POST', match: (p) => (p === '/edit-mo' ? {} : null), handler: submitMo },
+  { name: 'moQueue', method: 'GET', match: (p) => (p === '/edit-mo/queue' ? {} : null), handler: moQueue },
+  { name: 'reviewMo', method: 'POST', match: (p) => (p === '/edit-mo/queue' ? {} : null), handler: reviewMo },
   { name: 'page', method: 'GET', match: pagePath(/^\/([^/]+)$/), handler: page },
   { name: 'edit', method: 'GET', match: pagePath(/^\/([^/]+)\/edit$/), handler: edit },
   { name: 'save', method: 'POST', match: pagePath(/^\/([^/]+)\/edit$/), handler: save },
@@ -102,6 +118,7 @@ async function answer(request, env) {
     request,
     who: null,
     setCookie: null,
+    moEdit: url.pathname.startsWith('/edit-mo'),
   };
   // The gate comes before the route table: signed out, a real page, a made-up address and a wrong method look alike.
   try {
@@ -111,6 +128,7 @@ async function answer(request, env) {
     return idDownView(ctx);
   }
   if (!ctx.who) return signedOut(ctx);
+  if (ctx.moEdit && !canEditMo(ctx.who)) return moError(ctx, 'MO editor access is required.', 403);
   let found = null;
   let params = null;
   let pathKnown = false;
@@ -128,6 +146,7 @@ async function answer(request, env) {
   }
   if (params.slug && RETIRED.has(params.slug)) return retired(ctx, RETIRED.get(params.slug));
   try {
+    if (params.slug) ctx.wiki = await wikiForPage(env.DB, params.slug);
     return await found.handler(ctx, env, params);
   } catch (e) {
     console.error('guides: error', e && e.message);
@@ -141,7 +160,7 @@ function signedOut(ctx) {
   const cookies = [ctx.setCookie];
   if (ctx.part) return html('', { status: 401, cookies });
   const read = ctx.request.method === 'GET' || ctx.request.method === 'HEAD';
-  return html(signInView(ctx, { kept: keptNote(ctx).trim() }), { status: read ? 200 : 403, cookies });
+  return reply(ctx, signInView(ctx, { kept: keptNote(ctx).trim() }), { status: read && !ctx.moEdit ? 200 : 403 });
 }
 
 // A retired page. For a part, a 401 naming where to go makes app-wiki's screens load that address whole.
@@ -155,6 +174,7 @@ function retired(ctx, successor) {
 
 function reply(ctx, body, opts = {}) {
   const res = html(body, { cookies: [ctx.setCookie], ...opts });
+  if (ctx.moEdit) res.headers.set('Referrer-Policy', 'no-referrer');
   if (ctx.part) for (const [k, v] of Object.entries(partHeaders({ title: ctx.view?.title || '' }))) res.headers.set(k, v);
   return res;
 }
@@ -210,7 +230,7 @@ const W = (ctx, env) => ({ db: env.DB, who: ctx.who, botWrites: env.BOT_WRITES }
 async function home(ctx, env) {
   const { intro, cards } = await wiki.home(W(ctx, env));
   const body = homeView(ctx, {
-    intro, cards: cards.filter((p) => !RETIRED.has(p.slug)), renderInline, renderMarkdown, canRead: (p) => p.readable, ...noticeOf(ctx),
+    intro, cards: cards.filter((p) => !RETIRED.has(p.slug)), renderInline, renderMarkdown: renderGuideMarkdown, canRead: (p) => p.readable, ...noticeOf(ctx),
   });
   return reply(ctx, body);
 }
@@ -219,7 +239,7 @@ async function home(ctx, env) {
 function refusal(ctx, r) {
   if (r.kind === 'notFound' && r.what === 'page') return reply(ctx, messageView(ctx, 'Not found', 'There is no page here.'), { status: 404 });
   if (r.kind === 'locked') return reply(ctx, lockedView(ctx, { page: r.page, kept: keptNote(ctx).trim() }), { status: 403 });
-  if (r.kind === 'refused' && r.need === 'edit') return notAllowed(ctx, r.page, editRefusal(r.page));
+  if (r.kind === 'refused' && r.need === 'edit') return notAllowed(ctx, r.page, 'You do not have permission to edit this guide.');
   if (r.kind === 'refused' && r.need === 'history') return notAllowed(ctx, r.page, HISTORY_REFUSAL);
   if (r.kind === 'notFound' && r.what === 'revision') return reply(ctx, messageView(ctx, 'Not found', 'There is no such version of this page.', { href: `/${r.page.slug}/history`, label: 'History' }), { status: 404 });
   return null;
@@ -232,14 +252,14 @@ function notAllowed(ctx, meta, text) {
 
 async function page(ctx, env, { slug }) {
   if (slug === 'home') return ctx.part ? home(ctx, env) : redirect(`${ctx.origin}/`, 301);
-  const r = await wiki.page(W(ctx, env), slug);
+  const r = await ctx.wiki.page(W(ctx, env), slug);
   if (r.kind !== 'ok') return refusal(ctx, r);
-  const body = pageView(ctx, { page: r.page, rev: r.rev, renderMarkdown, editable: r.editable, history: r.history, ...noticeOf(ctx) });
+  const body = pageView(ctx, { page: r.page, rev: r.rev, editable: r.editable, history: r.history, ...noticeOf(ctx) });
   return reply(ctx, body);
 }
 
 async function edit(ctx, env, { slug }) {
-  const r = await wiki.editor(W(ctx, env), slug, ctx.query.get('section'));
+  const r = await ctx.wiki.editor(W(ctx, env), slug, ctx.query.get('section'));
   if (r.kind === 'notFound' && r.what === 'section') {
     return r.gone
       ? reply(ctx, messageView(ctx, 'Not found', 'That section is no longer on the page.', { href: `/${r.page.slug}`, label: r.page.title }), { status: 404 })
@@ -251,16 +271,12 @@ async function edit(ctx, env, { slug }) {
 
 const HISTORY_REFUSAL = 'The history is for members (MOPEX or above). Any member can add you.';
 
-function editRefusal(meta) {
-  return isLocked(meta)
-    ? 'You can read this guide but not edit it.'
-    : 'Open pages are edited by consultants and admins.';
-}
-
 function sameOrigin(ctx) {
   const site = ctx.request.headers.get('Sec-Fetch-Site');
-  if (site) return site === 'same-origin';
-  return ctx.request.headers.get('Origin') === ctx.origin;
+  const origin = ctx.request.headers.get('Origin');
+  // A native POST with Referrer-Policy: no-referrer can carry an opaque Origin.
+  if (origin && origin !== 'null' && origin !== ctx.origin) return false;
+  return site ? site === 'same-origin' : origin === ctx.origin;
 }
 
 async function readForm(ctx) {
@@ -277,10 +293,73 @@ async function readForm(ctx) {
   }
 }
 
+function moError(ctx, text, status = 400) {
+  return reply(ctx, messageView(ctx, status === 403 ? 'Not allowed' : 'MO edits', text), { status });
+}
+
+async function moForm(ctx) {
+  if (!sameOrigin(ctx)) return { res: moError(ctx, 'That request did not come from this site.', 403) };
+  const { form, tooBig } = await readForm(ctx);
+  if (!form) return { res: moError(ctx, tooBig ? 'That form is too long.' : 'Send a form from this site.', tooBig ? 413 : 400) };
+  return { form };
+}
+
+function editMo(ctx) {
+  const fields = { page: ctx.query.get('page'), src: ctx.query.get('src'), oldText: ctx.query.get('quote') };
+  if (!validMoAddress(fields)) return moError(ctx, 'Open an edit link from the handbook with a topic, field and quote.');
+  return reply(ctx, editMoView(ctx, fields));
+}
+
+async function submitMo(ctx, env) {
+  const { form, res } = await moForm(ctx);
+  if (res) return res;
+  let oldText = form.get('old_text');
+  if (form.has('quote')) {
+    try { oldText = JSON.parse(form.get('quote')); } catch { return moError(ctx, 'The old text is invalid.'); }
+  }
+  const fields = {
+    page: form.get('page'), src: form.get('src'), oldText,
+    newText: form.get('new_text')?.replace(/\r\n?/g, '\n'), note: form.get('note')?.replace(/\r\n?/g, '\n') || '',
+  };
+  if (typeof oldText !== 'string' || !validMoAddress(fields)) return moError(ctx, 'The topic, field or old text is invalid.');
+  const error = moTextError(fields);
+  // Use a plain error page for oversized or invalid text, before drawing a diff.
+  if (error) return moError(ctx, error);
+  if (form.get('action') === 'preview') return reply(ctx, editMoView(ctx, { ...fields, preview: true }));
+  if (botBlocked(ctx, env)) return moError(ctx, 'Test member writes are switched off.', 403);
+  const { id, email, admin } = ctx.who;
+  if (!Number.isSafeInteger(id) || !email) return moError(ctx, 'A member account is required.', 403);
+  const now = Date.now();
+  await env.DB.prepare(
+    'INSERT INTO mo_edits (page, src, old_text, new_text, note, status, by_member, by_email, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).bind(fields.page, fields.src, oldText, fields.newText, fields.note || null, admin ? 'approved' : 'waiting', id, email, now, now).run();
+  return landAt(ctx, new URL('/edit-mo/queue', ctx.origin));
+}
+
+async function moQueue(ctx, env) {
+  const { results } = await env.DB.prepare(
+    'SELECT id, page, src, old_text, new_text, note, status, by_member, by_email, updated FROM mo_edits ORDER BY id DESC LIMIT 50',
+  ).all();
+  return reply(ctx, moQueueView(ctx, results));
+}
+
+async function reviewMo(ctx, env) {
+  if (!ctx.who.admin || botBlocked(ctx, env)) return moError(ctx, 'An admin account is required to review edits.', 403);
+  const { form, res } = await moForm(ctx);
+  if (res) return res;
+  const id = intOrNull(form.get('id'));
+  const action = form.get('action');
+  if (!id || !['approve', 'decline'].includes(action)) return moError(ctx, 'Choose an edit and a review action.');
+  const { meta } = await env.DB.prepare("UPDATE mo_edits SET status = ?, updated = ? WHERE id = ? AND status = 'waiting'")
+    .bind(action === 'approve' ? 'approved' : 'declined', Date.now(), id).run();
+  if (!meta.changes) return moError(ctx, 'That edit is no longer waiting for review.', 409);
+  return landAt(ctx, new URL('/edit-mo/queue', ctx.origin));
+}
+
 const hashOf = (id) => (id ? `#${id}` : '');
 
 async function changeGuard(ctx, env, slug) {
-  const o = await wiki.open(W(ctx, env), slug, 'edit');
+  const o = await ctx.wiki.open(W(ctx, env), slug, 'edit');
   if (o.kind !== 'ok') return { res: refusal(ctx, o) };
   const meta = o.page;
   if (!sameOrigin(ctx)) return { res: notAllowed(ctx, meta, 'That request did not come from this site.') };
@@ -300,7 +379,7 @@ const ERR = {
 async function save(ctx, env, { slug }) {
   const { meta, form, res } = await changeGuard(ctx, env, slug);
   if (res) return res;
-  const r = await wiki.save(W(ctx, env), meta, {
+  const r = await ctx.wiki.save(W(ctx, env), meta, {
     body: form.has('body') ? form.get('body') : undefined, note: form.get('note'), section: form.get('section'),
     baseRev: form.get('base_rev'), anchor: form.get('anchor'), action: form.get('action'),
   });
@@ -310,7 +389,7 @@ async function save(ctx, env, { slug }) {
       if (r.reason === 'noBody') return reply(ctx, messageView(ctx, 'Not allowed', 'That request was not a form from this site.'), { status: 400 });
       if (r.reason === 'tooLong') return reply(ctx, editView(ctx, { ...r.form, error: tooLong(r.bytes) }), { status: 413 });
       return reply(ctx, editView(ctx, { ...r.form, error: ERR[r.reason] }), { status: 400 });
-    case 'preview': return reply(ctx, editView(ctx, { ...r.form, preview: r.html }));
+    case 'preview': return reply(ctx, editView(ctx, { ...r.form, preview: renderGuideMarkdown(r.form.text) }));
     case 'botBlocked': return notAllowed(ctx, meta, 'Test members cannot save on this site just now (test saves are switched off).');
     case 'unchanged': return landAt(ctx, pageUrl(ctx, meta, `?unchanged=1${hashOf(r.land)}`));
     case 'saved': return landAt(ctx, pageUrl(ctx, meta, `?saved=${r.id}${hashOf(r.land)}`));
@@ -327,13 +406,13 @@ async function history(ctx, env, { slug }) {
 }
 
 async function revision(ctx, env, { slug, rev: id }) {
-  const r = await wiki.revision(W(ctx, env), slug, id, ctx.query.get('before'));
+  const r = await ctx.wiki.revision(W(ctx, env), slug, id, ctx.query.get('before'));
   if (r.kind !== 'ok') return refusal(ctx, r);
-  return reply(ctx, revisionView(ctx, r));
+  return reply(ctx, revisionView(ctx, { ...r, rendered: renderGuideMarkdown(r.rev.body) }));
 }
 
 async function restoreAsk(ctx, env, { slug, rev: id }) {
-  const r = await wiki.restoreInfo(W(ctx, env), slug, id);
+  const r = await ctx.wiki.restoreInfo(W(ctx, env), slug, id);
   if (r.kind !== 'ok') return refusal(ctx, r);
   return reply(ctx, restoreView(ctx, r));
 }
@@ -341,7 +420,7 @@ async function restoreAsk(ctx, env, { slug, rev: id }) {
 async function restore(ctx, env, { slug, rev: id }) {
   const { meta, form, res } = await changeGuard(ctx, env, slug);
   if (res) return res;
-  const r = await wiki.restore(W(ctx, env), meta, id, form.get('base_rev'));
+  const r = await ctx.wiki.restore(W(ctx, env), meta, id, form.get('base_rev'));
   const again = { href: `/${meta.slug}/rev/${id}/restore`, label: 'Look again' };
   switch (r.kind) {
     case 'botBlocked': return notAllowed(ctx, meta, 'Test members cannot restore on this site just now (test saves are switched off).');

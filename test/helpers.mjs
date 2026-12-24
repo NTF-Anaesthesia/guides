@@ -9,6 +9,8 @@ export const PEOPLE = {
   senior: { id: 103, name: 'Siti Rahman', email: 'siti.rahman@example.com', level: 'senior', rank: 3, tags: [], admin: false },
   consultant: { id: 104, name: 'Chen Wei', email: 'chen.wei@example.com', level: 'consultant', rank: 4, tags: [], admin: false },
   admin: { id: 105, name: 'Ada Ong', email: 'ada.ong@example.com', level: 'none', rank: 0, tags: [], admin: true },
+  moeditor: { id: 107, email: 'mo-editor@example.com', level: 'mopex', rank: 1, tags: ['mo-editor'], admin: false },
+  handbookeditor: { id: 108, email: 'handbook-editor@example.com', level: 'mopex', rank: 1, tags: ['handbook-editor'], admin: false },
 };
 
 export const IDENTITIES = ['signedout', 'none', 'mopex', 'resident', 'senior', 'consultant'];

@@ -40,7 +40,7 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
 
 ## Checks before merging
 
-- `npm run install-deps` once (`npm ci` through `tools/install.mjs`; installs app-wiki from its private repo: needs read access, or the deploy key in Actions), then
+- `npm run install-deps` once (`npm ci` through `tools/install.mjs`; installs app-wiki from the public release tarball), then
   `node tools/check.mjs` (run by `.github/workflows/checks.yml`): syntax of every source file, then the unit tests
   (`node:sqlite` stands in for D1 with the real migrations; Node 22 or later). Includes the level matrix
   (`test/levels.test.mjs`): every route in `src/app.js` `ROUTES` must have an entry there, or the test fails.
@@ -51,7 +51,6 @@ a PR or an issue (neutral pointers like "ask the owner" are fine).
   edge swipe, with zero CSP errors on every screen.
 - A change to what is read from the database: `node tools/d1-copy-check.mjs` against an export of the live D1 kept
   outside the repo (NOTES.md).
-- Push branches inside this repo, not from a fork: forks get no secrets, so their checks cannot install app-wiki.
 - After a deploy: `TEST_DOOR_SECRET=... node tools/live-check.mjs` (ntf-id's test-door bots at every level) and read
   the Deploy run's log for `Uploaded guides`, not just the green tick.
 

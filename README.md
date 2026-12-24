@@ -14,11 +14,13 @@ Rules for assistants and contributors: [AGENTS.md](AGENTS.md). State: [STATUS.md
 - Pages have a read level (`open`, meaning anyone signed in, `signedin`, `resident`, `senior`, `consultant`) and an edit level. A page's text is
   sent only after the Worker has checked the level; a signed-in reader below it gets a padlock page (403), never the
   text. Every answer is `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`. Admins read everything.
+- When a page has an `edit_tag`, editing requires read access and either that tag or admin access. Pages with an
+  empty or null tag keep their existing edit rules.
 - Retired pages (`RETIRED` in `src/app.js`) have no card and send members to their replacement; page and history stay
   in the database.
 - The wiki itself (pages and revisions in D1, section saves that merge onto a newer version, conflicts, history,
   diffs, restore, Recent changes, and Markdown drawn on the server with markdown-it 14.3.3, raw HTML off, no images,
-  a link allow-list) is **app-wiki** (`flamingbeing/app-wiki`, private; installed by `npm run install-deps` from the version in
+  a link allow-list) is **app-wiki** (installed by `npm run install-deps` from the public release tarball in
   `package-lock.json`). This repo keeps sign-in, levels (`src/levels.js`), HTTP (`src/http.js`), the page layout,
   home page and padlock page (`src/views.js`) and the routes (`src/app.js`).
 - In the browser, `public/app.js` is the app shell: app-ui's router (`https://core.anawj.com/ui/<version>/`) holds
@@ -48,17 +50,23 @@ or a shared link always gets a whole page.
 | `GET`, `POST /<slug>/rev/<id>/restore` | Restore an older version (asks once; makes a new version). |
 | `GET /changes` | Recent changes, for members. |
 | `GET /settings` | Settings: Version, Check for updates, About (app core's settings screen). No page text. |
+| `GET /edit-mo?page=<topic>&src=<field>&quote=<old-text>`, `POST /edit-mo` | Preview and propose a handbook edit. Admins and members with the `mo-editor` tag can submit. |
+| `GET /edit-mo/queue`, `POST /edit-mo/queue` | Admins and MO editors can see recent proposals. Admins can approve or decline waiting edits. |
 
 A link-preview fetcher (WhatsApp, Telegram and the like) has no session, so it gets the sign-in view: a neutral card.
 
+Open handbook edit links while signed in. Guides stores the exact old quote supplied by the handbook link so a
+publisher can compare it to the source field before applying a proposal. An admin submission starts approved.
+Other submissions wait for review. Notes and submitter emails are visible in the queue to admins and the submitter.
+
 ## Deploy
 
-- Normal route: merge to `main`. `.github/workflows/deploy.yml` installs app-wiki (`tools/install.mjs`, with the read-only
-  deploy key in the secret `APP_WIKI_DEPLOY_KEY`), runs the unit tests (`node tools/check.mjs`), stamps `public/sw.js` with the deploy's version
+- Normal route: merge to `main`. `.github/workflows/deploy.yml` installs app-wiki (`tools/install.mjs`), runs the unit tests
+  (`node tools/check.mjs`), stamps `public/sw.js` with the deploy's version
   (`tools/stamp-versions.mjs`, so open tabs learn of it) and deploys only if they pass. No other branch deploys.
 - New table or column: apply the migration first (`npx wrangler d1 migrations apply guides --remote`).
 - By hand, for an urgent fix or rollback when GitHub is slow or red: from a checkout of the version you want, with a
-  Cloudflare token for the account and read access to app-wiki, run `npm run install-deps`, `node tools/stamp-versions.mjs`, then `npx wrangler@4 deploy` (then
+  Cloudflare token for the account, run `npm run install-deps`, `node tools/stamp-versions.mjs`, then `npx wrangler@4 deploy` (then
   `git checkout public/sw.js`). To go back to an earlier upload without a checkout:
   `npx wrangler@4 versions list`, then `npx wrangler@4 rollback <version-id>`. Push the same code to `main`
   afterwards, or the next merge deploys over it.
