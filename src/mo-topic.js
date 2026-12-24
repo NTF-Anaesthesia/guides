@@ -144,7 +144,67 @@ export async function fetchMoModule(moduleId, { fetch = globalThis.fetch } = {})
 }
 
 const plain = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const validBlocks = (list) => Array.isArray(list) && list.every((b) => plain(b) && (b.t !== 'details' || validBlocks(b.blocks)));
+const str = (v) => typeof v === 'string';
+const nonEmptyStr = (v) => typeof v === 'string' && v.trim().length > 0;
+const strList = (v) => Array.isArray(v) && v.length > 0 && v.every(str);
+const CALLOUT_KINDS = new Set(['stop', 'warn', 'local', 'tip', 'note']);
+
+function validBlock(b, inDetails = false) {
+  if (!plain(b) || !str(b.t)) return false;
+  if (inDetails && (b.t === 'key' || b.t === 'check' || b.t === 'quiz')) return false;
+  switch (b.t) {
+    case 'p':
+    case 'h':
+      return str(b.text);
+    case 'key':
+    case 'list':
+      return strList(b.items) && (b.ordered === undefined || typeof b.ordered === 'boolean');
+    case 'steps':
+      return Array.isArray(b.items) && b.items.length > 0 && b.items.every((s) =>
+        str(s) || (plain(s) && nonEmptyStr(s.title) && (s.text === undefined || str(s.text))));
+    case 'callout':
+      return CALLOUT_KINDS.has(b.kind) &&
+        (b.title === undefined || str(b.title)) &&
+        (b.text === undefined || str(b.text)) &&
+        (b.items === undefined || strList(b.items)) &&
+        Boolean(b.text || b.items);
+    case 'table':
+      return Array.isArray(b.rows) && b.rows.length > 0 &&
+        (b.caption === undefined || str(b.caption)) &&
+        (b.head === undefined || strList(b.head)) &&
+        b.rows.every((r) => strList(r) && r.length === (b.head?.length || b.rows[0].length));
+    case 'dl':
+      return Array.isArray(b.items) && b.items.length > 0 && b.items.every((x) => plain(x) && str(x.term) && str(x.def));
+    case 'script':
+      return strList(b.lines) && (b.title === undefined || str(b.title));
+    case 'compare':
+      return Array.isArray(b.cols) && b.cols.length >= 2 && b.cols.length <= 3 &&
+        b.cols.every((c) => plain(c) && str(c.title) && strList(c.items));
+    case 'check':
+      return nonEmptyStr(b.id) && str(b.title) && strList(b.items);
+    case 'quiz':
+      return (b.id === undefined || nonEmptyStr(b.id)) && Array.isArray(b.items) && b.items.length > 0 &&
+        b.items.every((q) => plain(q) && nonEmptyStr(q.q) && Array.isArray(q.options) && q.options.length >= 2 &&
+          q.options.every(str) && (q.explain === undefined || str(q.explain)));
+    case 'drug':
+    case 'tool':
+    case 'crisis':
+    case 'scenario':
+    case 'figure':
+      return nonEmptyStr(b.id);
+    case 'drugs':
+      return strList(b.ids) && (b.title === undefined || str(b.title));
+    case 'details':
+      return nonEmptyStr(b.title) && validBlocks(b.blocks, true);
+    case 'links':
+      return Array.isArray(b.items) && b.items.length > 0 &&
+        b.items.every((l) => plain(l) && nonEmptyStr(l.text) && nonEmptyStr(l.href) && (l.note === undefined || str(l.note)));
+    default:
+      return false;
+  }
+}
+
+const validBlocks = (list, inDetails = false) => Array.isArray(list) && list.length > 0 && list.every((b) => validBlock(b, inDetails));
 
 /**
  * The live topic at `module/topic`: { title, blocks, markdown }. Throws with code 'missing' (no such topic) or

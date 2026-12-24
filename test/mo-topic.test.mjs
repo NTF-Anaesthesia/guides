@@ -153,6 +153,10 @@ const MALFORMED = {
   'a list block': shaped("[{ id: 'first-topic', blocks: [[]] }]"),
   'blocks in a folded section': shaped("[{ id: 'first-topic', blocks: [{ t: 'details', title: 'More', blocks: 'abc' }] }]"),
   'a field of the wrong kind': shaped("[{ id: 'first-topic', blocks: [{ t: 'compare', cols: [null] }] }]"),
+  'an empty block object': shaped("[{ id: 'first-topic', blocks: [{}] }]"),
+  'a paragraph with non-string text': shaped("[{ id: 'first-topic', blocks: [{ t: 'p', text: 42 }] }]"),
+  'a drug block without an id': shaped("[{ id: 'first-topic', blocks: [{ t: 'drug' }] }]"),
+  'an unknown block type': shaped("[{ id: 'first-topic', blocks: [{ t: 'made-up', text: 'x' }] }]"),
 };
 
 test('a malformed module is unavailable, never a TypeError', async () => {
