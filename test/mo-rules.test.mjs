@@ -4,13 +4,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { handle } from '../src/app.js';
 import { checkTopicBlocks } from '../src/content-rules.js';
 import { loadMoTopic, markdownToBlocks } from '../src/mo-topic.js';
 import { req, testEnv } from './helpers.mjs';
-import { fetchMoModule, MO_SRC } from './mo-fixture.mjs';
+import { fetchMoModule, MO_SOURCE, MO_SRC } from './mo-fixture.mjs';
 
 const plain = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 const boxOf = (html) => plain(/<textarea[^>]*name="new_text"[^>]*>\n([\s\S]*?)<\/textarea>/.exec(html)[1]);
@@ -77,6 +78,32 @@ for (const [mode, send] of Object.entries(MODES)) {
   });
 }
 
+// Every control character there is, inside a line.
+const CONTROLS = [...Array(0x20).keys(), ...Array.from({ length: 0x21 }, (_, i) => 0x7f + i)].map((n) => String.fromCharCode(n));
+const hex = (s) => JSON.stringify(s).replace(/[\x7f-\x9f]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`);
+
+for (const [mode, send] of Object.entries(MODES)) {
+  test(`${mode}: a tab is saved as four spaces, and no control character but a line break is saved`, async () => {
+    const saved = { '\t': 'Synthetic    text.', '\n': 'Synthetic\ntext.', '\r': 'Synthetic\ntext.' };
+    for (const c of CONTROLS) {
+      const words = `Synthetic${c}text.`;
+      const e = env();
+      const { status, html } = await send(e, words, 'submit');
+      if (saved[c]) {
+        assert.equal(status, 303, hex(c));
+        assert.equal(rows(e).length, 1, hex(c));
+        assert.ok(rows(e)[0].new_text.endsWith(saved[c]), hex(c));
+        assert.doesNotMatch(rows(e)[0].new_text, /[^\P{Cc}\n]/u, hex(c));
+      } else {
+        assert.equal(status, 400, hex(c));
+        assert.match(alertOf(html), /control characters/, hex(c));
+        assert.ok(boxOf(html).endsWith(words), `${hex(c)}: kept in the box`);
+        assert.deepEqual(rows(e), [], hex(c));
+      }
+    }
+  });
+}
+
 test('all problems of a text are listed, in words', async () => {
   const { html } = await MODES.topic(env(), 'Ask Dr Tan\n\nRun at 10 mL/hr', 'submit');
   assert.match(alertOf(html), /2 things to put right.*<li>Block 9 \(paragraph\): personal name.*<li>Block 10 \(paragraph\): spelling/s);
@@ -128,6 +155,63 @@ test('topic-md.js and content-rules.js are the handbook\'s, byte for byte', { sk
   }
 });
 
+const applyEdit = (request, root = guide) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [path.join(root, 'tools/apply-edit.mjs'), '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = '';
+  for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', (d) => { out += d; });
+  child.on('error', reject);
+  child.on('close', () => { try { resolve(JSON.parse(out)); } catch { reject(new Error(out)); } });
+  child.stdin.end(JSON.stringify(request));
+});
+
+// The handbook's own apply-edit, beside the made-up module only.
+function sampleGuide(t) {
+  const root = mkdtempSync(path.join(tmpdir(), 'guides-mo-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const f of ['tools/apply-edit.mjs', 'js/content-rules.js', 'js/md.js', 'js/topic-md.js']) cpSync(path.join(guide, f), path.join(root, f));
+  mkdirSync(path.join(root, 'js/content'));
+  writeFileSync(path.join(root, 'package.json'), '{"type":"module"}');
+  writeFileSync(path.join(root, 'js/content/sample.js'), MO_SOURCE);
+  return root;
+}
+
+test('whatever control character is sent, apply-edit (dryRun) takes every edit that was saved', { skip }, async (t) => {
+  const root = sampleGuide(t);
+  const FIELD = { src: `${MO_SRC}#7/text`, oldText: 'Last sample line.' };
+  // the dry run does refuse what must never be saved
+  for (const c of ['\t', '\x0b', '\x0c', '\x7f']) {
+    for (const request of [{ ...FIELD, newText: `Synthetic${c}text.` },
+      { mode: 'topic', src: MO_SRC, oldText: markdown, newText: `${markdown}\n\nSynthetic${c}text.` }]) {
+      const res = await applyEdit({ ...request, dryRun: true }, root);
+      assert.equal(res.error?.message, 'newText contains an HTML tag or control character.', hex(c));
+    }
+  }
+
+  const sendField = (e, words) => post(e, { page: 'Sample', src: FIELD.src, quote: JSON.stringify(FIELD.oldText), new_text: words, action: 'submit' });
+  const shapes = [...CONTROLS, '\r\n', '\t\t'].map((c) => `Synthetic${c}text.`);
+  const jobs = [
+    ...[...shapes, '\tSynthetic text.\t'].map((words) => [sendField, words]),
+    ...[...shapes, '\tSynthetic text.\t', '- One\titem\n-\tTwo', ':::callout local\nMade-up\twords.\n:::', '| A\t| B |\n| --- | --- |\n| 1\t| 2 |']
+      .map((words) => [MODES.topic, words]),
+  ];
+  let taken = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (jobs.length) {
+      const [send, words] = jobs.pop();
+      const e = env();
+      await send(e, words, 'submit');
+      for (const { mode, src, old_text: oldText, new_text: newText } of rows(e)) {
+        const res = await applyEdit({ mode, src, oldText, newText, dryRun: true }, root);
+        assert.equal(res.ok, true, `${mode} ${hex(words)}: ${JSON.stringify(res)}`);
+        assert.equal(res.changed, true);
+        taken += 1;
+      }
+    }
+  }));
+  // tab, \n, \r, \r\n, two tabs and tabs at the ends, in both modes; and the three topic blocks
+  assert.equal(taken, 15);
+});
+
 test('all 48 handbook topics load, pass the rules, and take an edit in apply-edit (dryRun)', { skip }, async () => {
   const read = async (id) => readFileSync(path.join(guide, 'js/content', `${id}.js`), 'utf8');
   const topics = [];
@@ -137,14 +221,6 @@ test('all 48 handbook topics load, pass the rules, and take an edit in apply-edi
     for (const t of module.topics) topics.push({ src: `${id}/${t.id}`, blocks: t.blocks });
   }
   assert.equal(topics.length, 48);
-  const applyEdit = (request) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(guide, 'tools/apply-edit.mjs'), '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let out = '';
-    for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', (d) => { out += d; });
-    child.on('error', reject);
-    child.on('close', () => { try { resolve(JSON.parse(out)); } catch { reject(new Error(out)); } });
-    child.stdin.end(JSON.stringify(request));
-  });
   const check = async ({ src, blocks }) => {
     const live = await loadMoTopic(src, read);
     assert.deepEqual(live.blocks, blocks, src);

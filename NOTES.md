@@ -17,6 +17,7 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   one, so also on GitHub).
 - `/edit-mo` runs the handbook's rules (`moFieldProblems`, `moTopicProblems` in `src/mo-edits.js`) on Preview and Submit.
   Preview answers 200 with the problems above the preview; Submit saves nothing and answers 400 with the text kept.
+  New text goes through `moNewText` first (a tab becomes four spaces): `apply-edit` takes no control character but `\n`.
 - What the topic editor leaves out (`TOPIC_EDITOR` in `public/app.js`) follows what `src/topic-md.js` refuses.
   A locked block's id (`mo-block-<path>-<hash8>`) holds a hash of its content, so a changed or swapped quiz is stale too.
 - A handbook module is read up to 512 KB (`MAX_MO_MODULE_BYTES`). A longer, unreadable or misshapen one is a 503.

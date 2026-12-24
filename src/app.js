@@ -6,7 +6,7 @@
 import { createWiki, intOrNull, parseSection, renderInline, MAX_BODY_BYTES } from 'app-wiki';
 import { canEdit, canEditMo, canRead, canSeeHistory, isMember, readableLevels } from './levels.js';
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
-import { MAX_MO_TOPIC_TEXT, moFieldProblems, moLengthError, moTopicProblems, validMoAddress, validMoTopicAddress } from './mo-edits.js';
+import { MAX_MO_TOPIC_TEXT, moFieldProblems, moLengthError, moNewText, moTopicProblems, validMoAddress, validMoTopicAddress } from './mo-edits.js';
 import { loadMoTopic } from './mo-topic.js';
 import { partHeaders } from 'app-wiki';
 import {
@@ -345,8 +345,7 @@ async function editMoTopic(ctx, env) {
 // text with its problems above it; Submit saves nothing until there are none.
 async function submitMoTopic(ctx, env, form) {
   const lines = (name) => form.get(name)?.replace(/\r\n?/g, '\n');
-  // The handbook takes no tab characters; its Markdown reads one as four spaces.
-  const fields = { page: form.get('page'), src: form.get('src'), oldText: lines('old_text'), newText: lines('new_text')?.replace(/\t/g, '    '), note: lines('note') || '' };
+  const fields = { page: form.get('page'), src: form.get('src'), oldText: lines('old_text'), newText: moNewText(form.get('new_text')), note: lines('note') || '' };
   if (!validMoTopicAddress(fields) || fields.newText == null) return moError(ctx, 'The topic or its text is invalid.');
   const again = (error, status = 400) => reply(ctx, editMoTopicView(ctx, { ...fields, problems: [error].flat() }), { status });
   const lengthError = moLengthError(fields, MAX_MO_TOPIC_TEXT);
@@ -377,7 +376,7 @@ async function submitMo(ctx, env) {
   }
   const fields = {
     page: form.get('page'), src: form.get('src'), oldText,
-    newText: form.get('new_text')?.replace(/\r\n?/g, '\n'), note: form.get('note')?.replace(/\r\n?/g, '\n') || '',
+    newText: moNewText(form.get('new_text')), note: form.get('note')?.replace(/\r\n?/g, '\n') || '',
   };
   if (typeof oldText !== 'string' || !validMoAddress(fields) || fields.newText == null) {
     return moError(ctx, 'The topic, field or text is invalid.');

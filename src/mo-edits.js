@@ -8,7 +8,13 @@ export const MAX_MO_NOTE = 1000;
 
 // Allow the layout characters used by a multiline text box.
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
+// The publisher (mo's apply-edit) takes no control character in new text but the line break, so not a tab either.
+const NEW_TEXT_CONTROL = /[^\P{Cc}\n]/u;
 const HTTPS = /^https:\/\//i;
+
+/** New text as it is checked and saved, for a field and a topic: line breaks are \n, and a tab is four spaces, as the
+ *  handbook's Markdown reads it. */
+export const moNewText = (text) => text?.replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
 
 export function validMoAddress({ page, src, oldText }, max = MAX_MO_TEXT) {
   return Boolean(page?.trim() && page.length <= 256 && src?.trim() && src.length <= 512 &&
@@ -49,7 +55,7 @@ export const moLengthError = ({ newText, note }, max = MAX_MO_TEXT) =>
 const HTML_ERROR = 'Remove the HTML tags from the new text.';
 
 function moTextError({ oldText, newText, note }) {
-  if (CONTROL.test(newText) || CONTROL.test(note)) return 'Remove the control characters.';
+  if (NEW_TEXT_CONTROL.test(newText) || CONTROL.test(note)) return 'Remove the control characters.';
   if (HTML_TAG.test(newText)) return HTML_ERROR;
   return linkError(oldText, newText);
 }
@@ -68,7 +74,7 @@ function linkError(oldText, newText) {
 export function moTopicBlocksError(oldText, oldBlocks, newBlocks) {
   const old = new Set(proseStrings(oldBlocks));
   const fresh = proseStrings(newBlocks).filter((text) => !old.has(text));
-  if (fresh.some((text) => CONTROL.test(text))) return 'Remove the control characters.';
+  if (fresh.some((text) => NEW_TEXT_CONTROL.test(text))) return 'Remove the control characters.';
   // One text at a time, as apply-edit does: a "<" in one paragraph and a ">" in the next are no tag.
   if (fresh.some((text) => HTML_TAG.test(text))) return HTML_ERROR;
   return linkError([oldText, ...old].join('\n\n'), fresh.join('\n\n'));
