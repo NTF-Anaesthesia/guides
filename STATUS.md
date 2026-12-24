@@ -14,6 +14,8 @@
 - Nothing.
 
 ## Next
+- 24 Dec 2026: app-wiki 0.2.0 and the MO edit queue are prepared for review. Migration 0007 adds page edit tags
+  and proposal storage. Publication is a separate stage.
 1. Wiki editing: section edit, preview, history, restore, recent changes.
 2. Import of the guide text into the live database (never into this repo).
 

@@ -51,3 +51,7 @@
 @media print {
   .guide-foot, .guide-bar-icon { display: none !important; }
 }
+.guide-mo-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -156,7 +156,7 @@ test('the pinned core addresses agree: page head, page script, CSP and package.j
   const wikiVersion = JSON.parse(readFileSync(new URL('../node_modules/app-wiki/package.json', import.meta.url), 'utf8')).version;
   assert.equal(CORE_WIKI, `https://core.anawj.com/wiki/${wikiVersion}/`, 'the wiki screens match the installed app-wiki');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.ok(pkg.dependencies['app-wiki'].endsWith(`#v${wikiVersion}`), 'package.json pins the same app-wiki tag');
+  assert.equal(pkg.dependencies['app-wiki'], `${CORE_WIKI}app-wiki.tgz`, 'package.json pins the same app-wiki release');
   assert.match(CSP, /script-src 'self' https:\/\/core\.anawj\.com;/);
   assert.match(CSP, /style-src 'self' https:\/\/design\.anantf\.com https:\/\/core\.anawj\.com;/);
   assert.match(CSP, /connect-src 'self';/);

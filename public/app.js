@@ -6,8 +6,8 @@
 // Installable, never prompted. Imported by full address: an inline import map is an inline script, which the CSP
 // refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.154/ui/router.js';
-import { wikiScreens } from 'https://core.anawj.com/wiki/0.1.0/screens/index.js';
-import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.1.0/screens/drafts.js';
+import { wikiScreens } from 'https://core.anawj.com/wiki/0.2.0/screens/index.js';
+import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.2.0/screens/drafts.js';
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.154/';
 
@@ -161,7 +161,7 @@ async function startUpdates() {
 
 // A screen drawn with 409 (a conflict on Save, "The page changed" on Restore) means the page was saved by someone else
 // meanwhile: the screens kept under it are drawn again when Back reaches them, so Back never shows the older text.
-// (app-wiki 0.1.0 marks them only after its own save; to move into app-wiki's screens at its next release.)
+// app-wiki marks them after its own save.
 const wiki = wikiScreens({
   prefix: 'guides',
   onDraw: (_screen, info) => {
@@ -169,8 +169,9 @@ const wiki = wikiScreens({
     bar();
   },
 });
+const moRoutes = ['/edit-mo', '/edit-mo/queue'].map((path) => ({ path, parent: () => '/', render: wiki.render }));
 const router = signIn ? null : createRouter({
-  host, routes: [settingsRoute, ...wiki.routes], mode: 'path', base: '/', adopt: true, fallback: '/',
+  host, routes: [settingsRoute, ...moRoutes, ...wiki.routes], mode: 'path', base: '/', adopt: true, fallback: '/',
   onShow: () => bar(),
 });
 

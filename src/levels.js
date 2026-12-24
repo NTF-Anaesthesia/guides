@@ -32,10 +32,16 @@ export function canRead(who, page) {
   return viewerRank(who) >= levelRank(page.read_level);
 }
 
-// Locked pages: whoever can read them (and is at the page's edit level, which the seed sets to the read level).
-// Open pages: consultant level and admins only.
+export function canEditMo(who) {
+  return Boolean(who && (who.admin || (Array.isArray(who.tags) && who.tags.includes('mo-editor'))));
+}
+
+// A tagged page uses the tag in place of the edit rank.
+// Untagged locked pages: whoever can read them (and is at the page's edit level, which the seed sets to the read level).
+// Untagged open pages: consultant level and admins only.
 export function canEdit(who, page) {
   if (!who || !canRead(who, page)) return false;
+  if (page.edit_tag) return Boolean(who.admin || (Array.isArray(who.tags) && who.tags.includes(page.edit_tag)));
   const rank = viewerRank(who);
   if (!isLocked(page) && rank < LEVEL_RANK.consultant) return false;
   return rank >= Math.max(0, levelRank(page.edit_level));

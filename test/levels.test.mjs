@@ -21,6 +21,10 @@ function samplePaths(env) {
     home: ['/'],
     changes: ['/changes'],
     settings: ['/settings'],
+    editMo: ['/edit-mo'],
+    submitMo: ['/edit-mo'],
+    moQueue: ['/edit-mo/queue'],
+    reviewMo: ['/edit-mo/queue'],
     page: [...slugs.map((s) => `/${s}`), '/no-such-page'],
     edit: [...slugs.map((s) => `/${s}/edit`), ...slugs.map((s) => `/${s}/edit?section=1`), '/no-such-page/edit'],
     save: [...slugs.map((s) => `/${s}/edit`)],
@@ -63,6 +67,7 @@ test('level matrix: no marker reaches a lower level, on any route or method', as
     const who = identity === 'signedout' ? null : PEOPLE[identity];
     for (const path of paths) {
       const pathname = path.split('?')[0];
+      const moEdit = pathname.startsWith('/edit-mo');
       let getAnswer = null;
       for (const method of METHODS) {
         const routeMethod = method === 'HEAD' ? 'GET' : method;
@@ -89,8 +94,13 @@ test('level matrix: no marker reaches a lower level, on any route or method', as
         assert.equal(res.headers.get('Cache-Control'), PRIVATE, `${where}: never stored`);
         // Signed out: the one sign-in view for every address and method, whatever is or is not there.
         if (!who) {
-          assert.equal(res.status, ['GET', 'HEAD'].includes(method) ? 200 : 403, where);
+          assert.equal(res.status, !moEdit && ['GET', 'HEAD'].includes(method) ? 200 : 403, where);
           if (method !== 'HEAD') assert.ok(body.includes('id="signin"') && !body.includes('guide-card'), `${where}: the sign-in view`);
+          checked++;
+          continue;
+        }
+        if (moEdit) {
+          assert.equal(res.status, 403, where);
           checked++;
           continue;
         }
