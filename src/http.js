@@ -6,7 +6,7 @@ export const KIT = 'https://design.anantf.com/v1/app.css';
 // imports the same two addresses; test/shell.test.mjs keeps them, and CORE_WIKI and the app-wiki in package.json, in step.
 export const CORE = 'https://core.anawj.com';
 export const CORE_UI = `${CORE}/ui/1.0.0-rc.154/`;
-export const CORE_WIKI = `${CORE}/wiki/0.2.0/`;
+export const CORE_WIKI = `${CORE}/wiki/0.3.0/`;
 
 // The core host is the one script and style source besides this site (the router and the wiki's screens).
 export const CSP = `default-src 'none'; script-src 'self' ${CORE}; style-src 'self' https://design.anantf.com ${CORE}; ` +

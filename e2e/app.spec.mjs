@@ -1,6 +1,8 @@
 // The rest of the app shell: Settings and the update prompt (app core's), the iPhone edge swipe back, Preview and a
 // conflict drawn in place, and every kind of screen under the real headers with no CSP violation.
-import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same, otherSave } from './helpers.mjs';
+import { test, expect, signIn, top, screens, tap, barBack, scrollTo, scrollY, settled, mark, same, otherSave, inMarkdown } from './helpers.mjs';
+
+test.beforeEach(({ page }) => inMarkdown(page));
 
 test('Settings opens from the bar as a screen (core\'s About rows), and Back returns to the guide where it was', async ({ page }) => {
   await signIn(page);

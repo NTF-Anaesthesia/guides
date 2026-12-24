@@ -6,10 +6,11 @@
 // Installable, never prompted. Imported by full address: an inline import map is an inline script, which the CSP
 // refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.154/ui/router.js';
-import { wikiScreens } from 'https://core.anawj.com/wiki/0.2.0/screens/index.js';
-import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.2.0/screens/drafts.js';
+import { wikiScreens } from 'https://core.anawj.com/wiki/0.3.0/screens/index.js';
+import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.3.0/screens/drafts.js';
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.154/';
+const CORE_WIKI = 'https://core.anawj.com/wiki/0.3.0/';
 
 // The browser's install prompt is never shown: installable, never prompted (AGENTS.md).
 addEventListener('beforeinstallprompt', (e) => e.preventDefault());
@@ -159,12 +160,41 @@ async function startUpdates() {
   } catch { /* offline or blocked: the page works without it */ }
 }
 
+// ---- Whole MO topics (/edit-mo?mode=topic): app-wiki's visual editor on the topic's box. (The wiki's own edit screens
+// get theirs from wikiScreens.) If it does not load, the box still takes the Markdown.
+/** @type {Map<HTMLTextAreaElement, { destroy(): void }>} */
+const topicEditors = new Map();
+/** Lets go of the editors whose screen was dropped or drawn again */
+function sweepTopicEditors() {
+  for (const [box, editor] of topicEditors) if (!box.isConnected) { topicEditors.delete(box); editor.destroy(); }
+}
+/** @param {HTMLElement} screen */
+async function mountTopicEditor(screen) {
+  const box = /** @type {HTMLTextAreaElement | null} */ (screen.querySelector('textarea[data-wiki-editor="topic"]'));
+  if (!box) return;
+  try {
+    const { mountWikiEditor } = await import(`${CORE_WIKI}screens/editor.js`);
+    if (!box.isConnected || topicEditors.has(box)) return;
+    // The box starts from the live topic, not from text the server handed back (a refusal, a preview): a locked block
+    // missing from that text is then named, and it counts as unsaved.
+    const old = /** @type {HTMLInputElement | null} */ (box.form?.querySelector('input[name="old_text"]'));
+    if (old) {
+      const text = box.value;
+      box.defaultValue = old.value;
+      box.value = text;
+    }
+    topicEditors.set(box, mountWikiEditor(box, { label: 'Topic text', allowDeleteEmbed: false, calloutLabels: { local: 'At NTFGH' } }));
+    screen.querySelector('#preview')?.scrollIntoView(); // the editor is taller or shorter than the box
+  } catch (err) { console.warn('guides: the visual editor did not load', err); }
+}
+
 // A screen drawn with 409 (a conflict on Save, "The page changed" on Restore) means the page was saved by someone else
 // meanwhile: the screens kept under it are drawn again when Back reaches them, so Back never shows the older text.
 // app-wiki marks them after its own save.
 const wiki = wikiScreens({
   prefix: 'guides',
-  onDraw: (_screen, info) => {
+  onDraw: (screen, info) => {
+    void mountTopicEditor(screen);
     if (info?.status === 409) router.invalidate();
     bar();
   },
@@ -172,7 +202,7 @@ const wiki = wikiScreens({
 const moRoutes = ['/edit-mo', '/edit-mo/queue'].map((path) => ({ path, parent: () => '/', render: wiki.render }));
 const router = signIn ? null : createRouter({
   host, routes: [settingsRoute, ...moRoutes, ...wiki.routes], mode: 'path', base: '/', adopt: true, fallback: '/',
-  onShow: () => bar(),
+  onShow: () => { sweepTopicEditors(); bar(); },
 });
 
 // Signed out: the part of the wiki's start that still matters (drafts go after Sign out, and a save that never got its
@@ -208,6 +238,7 @@ function startShell() {
   {
     const cur = router.current();
     if (cur && cur.route === settingsRoute) void mountSettings(cur.screen);
+    if (cur) void mountTopicEditor(cur.screen); // the server drew this one too
   }
 }
 

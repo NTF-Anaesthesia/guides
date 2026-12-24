@@ -1,7 +1,9 @@
 // Unsaved text and the notices, in the browser: the old page script's unit tests (test/script.test.mjs and the page-script
 // parts of review4/review5, set aside when public/app.js became the shell, 7 Dec 2026) as browser tests over the shell
 // and app-wiki's screens (prefix 'guides', so the keys are the old ones). Made-up text only.
-import { test, expect, signIn, top, tap, mark, same, drafts, store, otherSave } from './helpers.mjs';
+import { test, expect, signIn, top, tap, mark, same, drafts, store, otherSave, inMarkdown } from './helpers.mjs';
+
+test.beforeEach(({ page }) => inMarkdown(page));
 
 const ME = 104;
 // the fake sign-in site's address (another origin, as id.anantf.com is: e2e/server.mjs)

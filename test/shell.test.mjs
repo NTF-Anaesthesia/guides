@@ -153,6 +153,7 @@ test('the pinned core addresses agree: page head, page script, CSP and package.j
   assert.ok(script.includes(`'${CORE_WIKI}screens/index.js'`), 'public/app.js imports the pinned wiki screens');
   assert.ok(script.includes(`'${CORE_WIKI}screens/drafts.js'`), 'public/app.js imports drafts from the same pinned version');
   assert.ok(script.includes(`const CORE_UI = '${CORE_UI}';`), 'public/app.js loads Settings and updates from the pinned core');
+  assert.ok(script.includes(`const CORE_WIKI = '${CORE_WIKI}';`), 'public/app.js loads the topic editor from the same app-wiki');
   const wikiVersion = JSON.parse(readFileSync(new URL('../node_modules/app-wiki/package.json', import.meta.url), 'utf8')).version;
   assert.equal(CORE_WIKI, `https://core.anawj.com/wiki/${wikiVersion}/`, 'the wiki screens match the installed app-wiki');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

@@ -1,0 +1,1 @@
+ALTER TABLE mo_edits ADD COLUMN mode TEXT NOT NULL DEFAULT 'field';

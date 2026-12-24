@@ -10,6 +10,10 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - The MO edit queue stores proposals in D1. Only the proposed replacement belongs in publication output. Keep the
   private note and submitter details in the queue. The publishing stage needs to match the old quote to the addressed
   source field before applying a proposal.
+- `src/topic-md.js` is an exact copy of `mo/guide/js/topic-md.js` in `NTF-Anaesthesia/mo`. The publisher compares the
+  stored old text with its own Markdown of the topic, so copy any change there here too, or every topic edit is stale.
+- The wiki's edit screens open in app-wiki's visual editor. Browser tests that type into the plain box start with
+  `inMarkdown(page)` (`e2e/helpers.mjs`).
 - The app shell (7 Dec 2026): `public/app.js` makes app-ui's router with app-wiki's routes and screens; the first
   screen is the server's page (adopted), later ones are page parts (`/_part<address>`, README "Page parts"). Back is a
   history step that keeps each screen's scroll; the screens under a save are drawn again when Back reaches them.
