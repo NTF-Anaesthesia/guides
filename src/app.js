@@ -352,7 +352,8 @@ async function submitMoTopic(ctx, env, form) {
   if (textError) return again(textError);
   const { topic, error, status } = await liveTopic(env, fields.src);
   if (error) return again(error, status);
-  // The locked blocks are numbered by their place in the topic, so text made from an older one cannot be read against it.
+  // A locked block's id holds its place and a hash of its content, so this also catches a quiz that was changed or swapped
+  // upstream. Text made from an older topic cannot be read against this one.
   if (topic.markdown !== fields.oldText) {
     return again('The handbook changed this topic after you opened it, so nothing was saved. Open the topic again and copy your changes over.', 409);
   }

@@ -61,7 +61,7 @@ publisher can compare it to the source field before applying a proposal. An admi
 Other submissions wait for review. Notes and submitter emails are visible in the queue to admins and the submitter.
 
 A whole-topic edit (`mode=topic`) starts from the live module at `https://mo.anantf.com/guide/js/content/`, read as data
-and never run (`src/mo-topic.js`). Quizzes, checklists, drug cards and the like are locked blocks. A submission is
+and never run (`src/mo-topic.js`). Quizzes, checklists, drug cards and the like are locked blocks: they can move, not go. A submission is
 checked against the live topic again; a refused one gives the form back with the text still in it.
 
 ## Deploy

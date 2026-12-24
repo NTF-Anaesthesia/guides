@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handle, PART } from '../src/app.js';
-import { blocksToMarkdown, fetchMoModule as fetchLive, loadMoTopic, markdownToBlocks, parseModule, validTopicSrc } from '../src/mo-topic.js';
+import { blocksToMarkdown, fetchMoModule as fetchLive, loadMoTopic, markdownToBlocks, MAX_MO_MODULE_BYTES, parseModule, validTopicSrc } from '../src/mo-topic.js';
 import { moTopicBlocksError } from '../src/mo-edits.js';
 import { PRIVATE, req, testEnv } from './helpers.mjs';
 import { fetchMoModule, MO_SOURCE, MO_SRC } from './mo-fixture.mjs';
@@ -53,7 +53,7 @@ const topic = () => loadMoTopic(MO_SRC, fetchMoModule);
 test('a topic becomes Markdown with locked blocks, and comes back exactly', async () => {
   const { title, blocks, markdown } = await topic();
   assert.equal(title, 'First made-up topic');
-  assert.equal(markdown, `:::callout key Key points
+  assert.equal(markdown.replace(/^(:::embed mo-block-\d+)-[0-9a-f]{8} /gm, '$1-HASH '), `:::callout key Key points
 - First sample point
 - Second sample point
 :::
@@ -66,13 +66,13 @@ Plain sample words with **bold** and a [link](https://example.com/known).
 Ask at the made-up desk.
 :::
 
-:::embed mo-block-4 Quiz (1 question)
+:::embed mo-block-4-HASH Quiz (1 question)
 :::
 
-:::embed mo-block-5 Drug: Sample drug
+:::embed mo-block-5-HASH Drug: Sample drug
 :::
 
-:::embed mo-block-6 Checklist: Sample checklist
+:::embed mo-block-6-HASH Checklist: Sample checklist
 :::
 
 Last sample line.`);
@@ -88,21 +88,25 @@ test('every kind of prose block survives the round trip; what Markdown cannot ho
     { t: 'callout', kind: 'stop', items: ['x'] }, { t: 'p', text: 'two  spaces \n and space' }, { t: 'unknown', x: 1 },
   ];
   const md = blocksToMarkdown(blocks);
-  assert.match(md, /:::embed mo-block-6-1 Calculator: Sum/);
-  assert.match(md, /:::embed mo-block-9 Locked block: Unknown/);
+  assert.match(md, /:::embed mo-block-6-1-[0-9a-f]{8} Calculator: Sum/);
+  assert.match(md, /:::embed mo-block-9-[0-9a-f]{8} Locked block: Unknown/);
   assert.deepStrictEqual(markdownToBlocks(md, blocks), blocks);
 });
 
-test('markdownToBlocks takes edits and refuses lost quizzes, forged embeds and bad cards', async () => {
+test('markdownToBlocks takes edits and refuses lost locked blocks, forged embeds and bad cards', async () => {
   const { blocks, markdown } = await topic();
   const wrapped = markdownToBlocks(markdown.replace('Last sample line.', ':::callout warn Mind\nLast sample line.\n:::'), blocks);
   assert.deepStrictEqual(wrapped.at(-1), { t: 'callout', kind: 'warn', title: 'Mind', text: 'Last sample line.' });
   assert.deepStrictEqual(wrapped.slice(0, -1), blocks.slice(0, -1));
+  const [quiz, drug] = [...markdown.matchAll(/^:::embed (\S+)/gm)].map((m) => m[1]);
   for (const [text, message] of [
-    [markdown.replace(/:::embed mo-block-4.*\n:::\n/, ''), /quiz\/checklist/],
-    [markdown.replace(/:::embed mo-block-6.*\n:::\n/, ''), /quiz\/checklist/],
-    [markdown.replace('mo-block-5', 'mo-block-7'), /does not match/],
-    [markdown.replace('mo-block-5', 'mo-block-4'), /used twice/],
+    [markdown.replace(/:::embed mo-block-5.*\n:::\n/, ''), /Keep existing locked blocks/],
+    [markdown.replace(/:::embed mo-block-4.*\n:::\n/, ''), /Keep existing locked blocks/],
+    [markdown.replace(/:::embed mo-block-6.*\n:::\n/, ''), /Keep existing locked blocks/],
+    [markdown.replace(drug, drug.replace('-5-', '-7-')), /does not match/],
+    [markdown.replace(drug, 'mo-block-5'), /does not match/],
+    [markdown.replace(drug, 'mo-block-5-00000000'), /does not match/],
+    [markdown.replace(drug, quiz), /used twice/],
     [`${markdown}\n\n:::callout tip\n## No\n:::`, /A card can hold/],
     [`${markdown}\n\n:::callout tip\nopen`, /missing its closing/],
   ]) assert.throws(() => markdownToBlocks(text, blocks), (e) => e.code === 'rejected' && message.test(e.message));
@@ -134,6 +138,53 @@ test('a topic must be one module and one topic', async () => {
   await assert.rejects(loadMoTopic(MO_SRC, async () => MO_SOURCE.replace('second-topic', 'first-topic')), missing, 'twins');
   await assert.rejects(loadMoTopic(MO_SRC, async () => { throw new Error('down'); }), { code: 'unavailable' });
   await assert.rejects(loadMoTopic(MO_SRC, async () => 'export default run()'), { code: 'unavailable' });
+});
+
+const shaped = (topics) => `export default { id: 'sample', topics: ${topics} }`;
+const MALFORMED = {
+  'not a module': '<!doctype html>',
+  'cut short': MO_SOURCE.slice(0, 400),
+  'no topics': "export default { id: 'sample' }",
+  'topics not a list': shaped("{ id: 'first-topic' }"),
+  'no blocks': shaped("[{ id: 'first-topic' }]"),
+  'blocks not a list': shaped("[{ id: 'first-topic', blocks: { length: 1 } }]"),
+  'a null block': shaped("[{ id: 'first-topic', blocks: [null] }]"),
+  'a text block': shaped("[{ id: 'first-topic', blocks: ['words'] }]"),
+  'a list block': shaped("[{ id: 'first-topic', blocks: [[]] }]"),
+  'blocks in a folded section': shaped("[{ id: 'first-topic', blocks: [{ t: 'details', title: 'More', blocks: 'abc' }] }]"),
+  'a field of the wrong kind': shaped("[{ id: 'first-topic', blocks: [{ t: 'compare', cols: [null] }] }]"),
+};
+
+test('a malformed module is unavailable, never a TypeError', async () => {
+  for (const [name, source] of Object.entries(MALFORMED)) {
+    await assert.rejects(loadMoTopic(MO_SRC, async () => source), { code: 'unavailable' }, name);
+  }
+});
+
+/** An endless body in 64 KB chunks, counting what was read and whether it was cancelled. */
+function endless(headers) {
+  const seen = { bytes: 0, cancelled: false };
+  const body = new ReadableStream({
+    pull(c) { seen.bytes += 65536; c.enqueue(new Uint8Array(65536).fill(32)); },
+    cancel() { seen.cancelled = true; },
+  }, { highWaterMark: 0 });
+  return { seen, fetch: async () => new Response(body, { headers }) };
+}
+
+test('a module is read up to its byte cap and no further', async () => {
+  const streamed = endless();
+  await assert.rejects(fetchLive('sample', { fetch: streamed.fetch }), /over 524288 bytes/);
+  assert.deepEqual(streamed.seen, { bytes: MAX_MO_MODULE_BYTES + 65536, cancelled: true });
+  const declared = endless({ 'Content-Length': String(MAX_MO_MODULE_BYTES + 1) });
+  await assert.rejects(fetchLive('sample', { fetch: declared.fetch }), /over 524288 bytes/);
+  assert.deepEqual(declared.seen, { bytes: 0, cancelled: true });
+  // the cap itself is allowed, and a character split between chunks is put together
+  const whole = new TextEncoder().encode('\u4e2d'.padEnd(MAX_MO_MODULE_BYTES - 2));
+  const chunks = [whole.slice(0, 1), whole.slice(1)];
+  const split = new ReadableStream({ pull(c) { if (chunks.length) c.enqueue(chunks.shift()); else c.close(); } });
+  assert.equal(await fetchLive('sample', { fetch: async () => new Response(split) }), '\u4e2d'.padEnd(MAX_MO_MODULE_BYTES - 2));
+  await assert.rejects(fetchLive('sample', { fetch: async () => new Response(new Uint8Array([0xff])) }));
+  await assert.rejects(fetchLive('sample', { fetch: async () => new Response(null) }), /empty/);
 });
 
 // ---- the screens
@@ -194,6 +245,23 @@ test('GET mode=topic: a bad address, a missing topic, a handbook that is down, a
   assert.equal((await post(env(), 'admin', await formFor({ mode: 'other' }))).status, 400);
 });
 
+test('an oversized, timed-out or malformed module is a 503 on GET and POST, and nothing is stored', async () => {
+  const form = await formFor();
+  const timeout = async () => new Response(new ReadableStream({ pull(c) { c.error(new DOMException('Timed out', 'TimeoutError')); } }));
+  const loaders = [
+    () => (id) => fetchLive(id, { fetch: endless().fetch }), () => (id) => fetchLive(id, { fetch: timeout }),
+    ...Object.values(MALFORMED).map((source) => () => async () => source),
+  ];
+  for (const loader of loaders) {
+    const e = env({ fetchMoModule: loader() });
+    assert.equal((await handle(req(topicPath(), { identity: 'admin' }), e)).status, 503);
+    const res = await post(e, 'admin', form);
+    assert.equal(res.status, 503);
+    assert.equal(boxOf(await res.text()), form.new_text);
+    assert.deepEqual(rows(e), []);
+  }
+});
+
 test('a topic edit is stored with its mode: waiting from an editor, approved from an admin', async () => {
   const e = env();
   const { markdown } = await topic();
@@ -233,8 +301,9 @@ test('a refused topic edit gives the form back with the reason and the typed tex
     [`${markdown}\n\n\\<b>hidden`, /HTML tags/],
     [`${markdown}\n\nhttps\\://example.com/hidden`, /new HTTP/],
     [`${markdown}\n\nbell \x07`, /control characters/],
-    [markdown.replace(/:::embed mo-block-4.*\n:::\n/, ''), /quiz\/checklist/],
-    [markdown.replace(/:::embed mo-block-6.*\n:::\n/, ''), /quiz\/checklist/],
+    [markdown.replace(/:::embed mo-block-4.*\n:::\n/, ''), /Keep existing locked blocks/],
+    [markdown.replace(/:::embed mo-block-6.*\n:::\n/, ''), /Keep existing locked blocks/],
+    [markdown.replace(/:::embed mo-block-5.*\n:::\n/, ''), /Keep existing locked blocks/],
     [`${markdown}\n\n:::embed mo-block-99 Forged\n:::`, /does not match any block/],
     [`${markdown}\n\n:::callout tip\n## No\n:::`, /A card can hold/],
     ['', /at least one block/],
@@ -271,6 +340,18 @@ test('a topic edit against a changed topic, or with the handbook down, stores no
   const old_text = `${form.old_text}\nhttps://example.com/forged`;
   assert.equal((await post(e, 'admin', { ...form, old_text, new_text: `${form.new_text}\n\nhttps://example.com/forged` })).status, 409);
   assert.deepEqual(rows(e), []);
+});
+
+test('quizzes that swap or change upstream make the edit stale, though their labels stay the same', async () => {
+  const quiz = (q) => `{ t: 'quiz', items: [{ q: '${q}', options: ['Yes', 'No'], answer: 0 }] }`;
+  const source = (...qs) => shaped(`[{ id: 'first-topic', blocks: [{ t: 'p', text: 'Intro.' }, ${qs.map(quiz)}] }]`);
+  const { markdown } = await loadMoTopic(MO_SRC, async () => source('One?', 'Two?'));
+  const form = await formFor({ old_text: markdown, new_text: `${markdown}\n\nMore.` });
+  for (const [qs, status] of [[['One?', 'Two?'], 303], [['Two?', 'One?'], 409], [['One?', 'Three?'], 409]]) {
+    const e = env({ fetchMoModule: async () => source(...qs) });
+    assert.equal((await post(e, 'admin', form)).status, status, String(qs));
+    assert.equal(rows(e).length, status === 303 ? 1 : 0);
+  }
 });
 
 test('topic posts keep the same-site check, and a tab becomes spaces', async () => {

@@ -84,7 +84,7 @@ for (const way of ['cold load', 'in the shell']) {
     await top(page).locator('summary').click();
     const now = top(page).locator('.guide-mo-text').nth(1);
     await expect(now).toContainText(':::callout warn Mind this');
-    for (const id of [4, 5, 6]) await expect(now).toContainText(`:::embed mo-block-${id} `);
+    for (const id of [4, 5, 6]) await expect(now).toContainText(new RegExp(`:::embed mo-block-${id}-[0-9a-f]{8} `));
   });
 }
 
@@ -95,7 +95,7 @@ test('a locked block taken out in Markdown mode stops the form and is named', as
   const text = await box(page).inputValue();
   await box(page).fill(text.replace(/:::embed mo-block-4.*\n:::\n/, ''));
   await top(page).getByRole('button', { name: 'Submit edit' }).click();
-  await expect(top(page).locator('.wk-ed-status')).toContainText(':::embed mo-block-4 Quiz (1 question)');
+  await expect(top(page).locator('.wk-ed-status')).toContainText(/:::embed mo-block-4-[0-9a-f]{8} Quiz \(1 question\)/);
   await expect(page).toHaveURL(/mode=topic/);
   await box(page).fill(text);
   await top(page).getByRole('button', { name: 'Submit edit' }).click();

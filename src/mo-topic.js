@@ -12,6 +12,7 @@ export { blocksToMarkdown, markdownToBlocks, proseStrings } from './topic-md.js'
 export const MO_CONTENT = 'https://mo.anantf.com/guide/js/content/';
 const TOPIC_SRC = /^([a-z0-9-]+)\/([a-z0-9-]+)$/;
 const FETCH_TIMEOUT_MS = 5000;
+export const MAX_MO_MODULE_BYTES = 512 * 1024;
 
 export const validTopicSrc = (src) => typeof src === 'string' && TOPIC_SRC.test(src);
 
@@ -110,7 +111,26 @@ export function parseModule(source) {
   return root;
 }
 
-/** The live source of one content module; null when there is none. Never from a cache. */
+/** The body as text, read no further than MAX_MO_MODULE_BYTES: one byte more and the rest is refused. */
+async function boundedText(res) {
+  const drop = (stream, why) => { stream?.cancel().catch(() => {}); throw new Error(why); };
+  const tooBig = `MO content is over ${MAX_MO_MODULE_BYTES} bytes`;
+  if (Number(res.headers.get('Content-Length')) > MAX_MO_MODULE_BYTES) drop(res.body, tooBig);
+  if (!res.body) throw new Error('MO content is empty');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let size = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_MO_MODULE_BYTES) drop(reader, tooBig);
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** The live source of one content module; null when there is none. Never from a cache. The time limit covers the body. */
 export async function fetchMoModule(moduleId, { fetch = globalThis.fetch } = {}) {
   const res = await fetch(`${MO_CONTENT}${moduleId}.js`, {
     headers: { 'Cache-Control': 'no-store' },
@@ -120,25 +140,30 @@ export async function fetchMoModule(moduleId, { fetch = globalThis.fetch } = {})
   });
   if (res.status === 404) return null;
   if (res.status !== 200) throw new Error(`MO content answered ${res.status}`);
-  return res.text();
+  return boundedText(res);
 }
+
+const plain = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const validBlocks = (list) => Array.isArray(list) && list.every((b) => plain(b) && (b.t !== 'details' || validBlocks(b.blocks)));
 
 /**
  * The live topic at `module/topic`: { title, blocks, markdown }. Throws with code 'missing' (no such topic) or
- * 'unavailable' (the handbook did not answer, or its module cannot be read).
+ * 'unavailable' (the handbook did not answer, or its module is too long, cannot be read or has the wrong shape).
  */
 export async function loadMoTopic(src, fetchModule = fetchMoModule) {
   const [, moduleId, topicId] = TOPIC_SRC.exec(src) ?? fail('missing', 'Invalid topic address.');
-  let source;
-  let module;
   try {
-    source = await fetchModule(moduleId);
-    if (source != null) module = parseModule(source);
+    const source = await fetchModule(moduleId);
+    const module = source == null ? { topics: [] } : parseModule(source);
+    if (!Array.isArray(module.topics)) throw new Error('the module has no list of topics');
+    const topics = module.id === moduleId ? module.topics.filter((t) => t?.id === topicId) : [];
+    if (topics.length !== 1) fail('missing', 'No unique matching module and topic.');
+    const [{ title, blocks }] = topics;
+    if (!validBlocks(blocks)) throw new Error('the topic has no list of blocks');
+    // a block with fields of the wrong kind can still throw here
+    return { title, blocks, markdown: blocksToMarkdown(blocks) };
   } catch (e) {
-    fail('unavailable', `MO topic ${src}: ${e?.message}`);
+    if (e?.code === 'missing') throw e;
+    return fail('unavailable', `MO topic ${src}: ${e?.message}`);
   }
-  const topics = module?.id === moduleId && Array.isArray(module.topics) ? module.topics.filter((t) => t?.id === topicId) : [];
-  if (topics.length !== 1 || !Array.isArray(topics[0].blocks)) fail('missing', 'No unique matching module and topic.');
-  const [{ title, blocks }] = topics;
-  return { title, blocks, markdown: blocksToMarkdown(blocks) };
 }

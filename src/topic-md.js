@@ -2,12 +2,13 @@
 // Pure and self-contained (no imports), so Node, a Worker and the browser can all use it.
 //
 // Prose and cards become Markdown. Everything else (quizzes, checklists, drug cards, calculators...) becomes a locked
-// ":::embed mo-block-<path>" card that stands for the original block, which is copied back untouched. A prose block that
-// Markdown cannot hold exactly is locked the same way, so a round trip never loses anything.
+// ":::embed mo-block-<path>-<hash8>" card that stands for the original block, which is copied back untouched. A prose
+// block that Markdown cannot hold exactly is locked the same way, so a round trip never loses anything. The hash is of
+// the block's content, so the Markdown of a topic changes whenever a locked block changes or moves.
 
 const KINDS = ['stop', 'warn', 'local', 'tip', 'note'];
 const PROSE = new Set(['h', 'p', 'list', 'key', 'callout', 'steps', 'details', 'table']);
-const EMBED_ID = /^mo-block-(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*))*$/;
+const EMBED_ID = /^mo-block-(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*))*-[0-9a-f]{8}$/;
 const PUNCT = '[!-\\/:-@\\[-`{-~]';
 const CODE = '(?<!`)(`+)(?!`)[^`](?:[\\s\\S]*?[^`])??\\1(?!`)';
 const CAPTION = /^Table: (?=\S)/;
@@ -24,6 +25,27 @@ function same(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && same(a[k], b[k]));
+}
+
+/** JSON with the keys of every object in order, so equal data gives equal text. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (!value || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+}
+
+/** 8 hex digits for a block's content: 32-bit FNV-1a with Murmur3's final mix. It notices changes; it is no signature. */
+function hash8(block) {
+  const text = canonical(block);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    h = Math.imul(h ^ (unit & 0xff), 0x01000193);
+    h = Math.imul(h ^ (unit >>> 8), 0x01000193);
+  }
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0).toString(16).padStart(8, '0');
 }
 
 // ---------------------------------------------------------------- inline text
@@ -128,7 +150,7 @@ function sequence(blocks, path, issued) {
     // a paragraph that would be read as the caption of the table after it
     const captionLike = b?.t === 'p' && CAPTION.test(b.text) && next?.t === 'table' && next.caption === undefined;
     if (captionLike || !fits(b)) {
-      const id = 'mo-block-' + at.join('-');
+      const id = `mo-block-${at.join('-')}-${hash8(b)}`;
       issued.set(id, b);
       marker = undefined;
       return fenced(`embed ${id} ${label(b)}`, '');
@@ -359,20 +381,19 @@ function withRowHead(table, prose) {
   return best && Object.hasOwn(best, 'rowHead') ? { ...table, rowHead: best.rowHead } : table;
 }
 
-const interactive = b => ['check', 'quiz'].includes(b?.t) || (Array.isArray(b?.blocks) && b.blocks.some(interactive));
-
 /**
  * Markdown -> a topic's blocks. originalBlocks are the blocks the Markdown was made from; the locked cards are copied
- * from them. Throws an Error (code 'rejected') with a message for the editor when the text cannot be used.
+ * from them, and each must be there exactly once. Throws an Error (code 'rejected') with a message for the editor when
+ * the text cannot be used.
  */
-export function markdownToBlocks(md, originalBlocks, { allowDropInteractive = false } = {}) {
+export function markdownToBlocks(md, originalBlocks) {
   const issued = new Map(), used = new Set();
   sequence(originalBlocks, [], issued);
   const blocks = parse(md, { issued, used, originals: originalBlocks });
   if (!blocks.length) reject('A topic needs at least one block.');
   if (originalBlocks[0]?.t === 'key' && blocks[0].t !== 'key') reject('Keep the key points card first in the topic.');
-  if (!allowDropInteractive && [...issued].some(([id, b]) => interactive(b) && !used.has(id))) {
-    reject('Keep existing quiz/checklist blocks so saved phone progress is not lost.');
+  if ([...issued.keys()].some(id => !used.has(id))) {
+    reject('Keep existing locked blocks (quiz, checklist, drug, tool, or special card) in the topic.');
   }
   return blocks;
 }
