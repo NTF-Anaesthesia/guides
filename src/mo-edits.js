@@ -14,6 +14,14 @@ export function validMoAddress({ page, src, oldText }) {
     oldText != null && oldText.length <= MAX_MO_TEXT && !CONTROL.test(oldText));
 }
 
+function rawHttpLinks(text) {
+  const links = new Set();
+  for (const [url] of text.matchAll(/https?:\/\/[^\s)]*/gi)) links.add(url);
+  // A Markdown destination can start inside a run already matched above.
+  for (const [, url] of text.matchAll(/\]\((https?:\/\/[^)\s]*)/gi)) links.add(url);
+  return links;
+}
+
 function httpsLinks(text) {
   const links = new Set();
   for (const [url] of text.matchAll(/https:\/\/[^\s<>"'()[\]]+/gi)) {
@@ -33,6 +41,9 @@ export function moTextError({ oldText, newText, note }) {
   if (newText == null || newText.length > MAX_MO_TEXT || note.length > MAX_MO_NOTE) return 'Check the length of the new text and note.';
   if (CONTROL.test(newText) || CONTROL.test(note)) return 'Remove the control characters.';
   if (HTML_TAG.test(newText)) return 'Remove the HTML tags from the new text.';
+  // MO can render links in text that the Markdown parser treats as code.
+  const oldRawLinks = rawHttpLinks(oldText);
+  if ([...rawHttpLinks(newText)].some((link) => !oldRawLinks.has(link))) return 'Remove any new HTTP or HTTPS links.';
   const oldLinks = httpsLinks(oldText);
   if ([...httpsLinks(newText)].some((link) => !oldLinks.has(link))) return 'Remove any new HTTPS links.';
   return '';

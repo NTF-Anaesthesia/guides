@@ -145,11 +145,11 @@ test('MO editor submits for review and admins can submit, approve and decline', 
   assert.deepEqual(moRows(env).map((row) => row.status), ['approved', 'approved', 'declined']);
 });
 
-test('MO submissions reject cross-origin forms, HTML, controls and new HTTPS destinations', async () => {
+test('MO submissions reject cross-origin forms, HTML, controls and new HTTP or HTTPS destinations', async () => {
   const env = testEnv();
   assert.equal((await moPost(env, 'admin', moForm, { headers: { Origin: 'https://example.com' } })).status, 403);
   for (const new_text of ['<b>HTML</b>', '<!-- HTML -->', 'NUL\0', 'Control\u0085',
-    'A new https://example.com/link', '[link](https&#58;//example.com/encoded)']) {
+    'A new http://example.com/link', 'A new https://example.com/link', '[link](https&#58;//example.com/encoded)']) {
     assert.equal((await moPost(env, 'moeditor', { ...moForm, new_text })).status, 400, new_text);
   }
   assert.deepEqual(moRows(env), []);
@@ -158,6 +158,13 @@ test('MO submissions reject cross-origin forms, HTML, controls and new HTTPS des
   });
   assert.equal(res.status, 303);
   assert.equal(moRows(env).length, 1);
+});
+
+test('MO submissions reject a new URL in an indented Markdown link', async () => {
+  const env = testEnv();
+  const res = await moPost(env, 'moeditor', { ...moForm, new_text: '    [ref](https://[@evil.test/x)' });
+  assert.equal(res.status, 400);
+  assert.deepEqual(moRows(env), []);
 });
 
 test('canEditMo needs an admin or the exact tag and a tagged page still needs read access', () => {
