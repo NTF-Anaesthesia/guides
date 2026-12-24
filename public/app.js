@@ -6,11 +6,11 @@
 // Installable, never prompted. Imported by full address: an inline import map is an inline script, which the CSP
 // refuses. test/shell.test.mjs keeps these addresses in step with src/http.js and package.json.
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.154/ui/router.js';
-import { wikiScreens } from 'https://core.anawj.com/wiki/0.3.0/screens/index.js';
-import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.3.0/screens/drafts.js';
+import { wikiScreens } from 'https://core.anawj.com/wiki/0.3.1/screens/index.js';
+import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.3.1/screens/drafts.js';
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.154/';
-const CORE_WIKI = 'https://core.anawj.com/wiki/0.3.0/';
+const CORE_WIKI = 'https://core.anawj.com/wiki/0.3.1/';
 
 // The browser's install prompt is never shown: installable, never prompted (AGENTS.md).
 addEventListener('beforeinstallprompt', (e) => e.preventDefault());
@@ -168,6 +168,16 @@ const topicEditors = new Map();
 function sweepTopicEditors() {
   for (const [box, editor] of topicEditors) if (!box.isConnected) { topicEditors.delete(box); editor.destroy(); }
 }
+const CALLOUT_LABELS = { local: 'At NTFGH' }; // as src/views.js renderGuideMarkdown
+const TOPIC_EDITOR = {
+  label: 'Topic text',
+  allowDeleteEmbed: false,
+  calloutLabels: CALLOUT_LABELS,
+  // What the handbook cannot draw (src/topic-md.js refuses it, or makes every heading the same), and the plain card.
+  disabledTools: ['italic', 'strike', 'blockquote', 'h3', 'h4', 'codeBlock', 'rule'],
+  allowedCardKinds: ['callout', 'details', 'steps'],
+  stepsHideTitle: true,
+};
 /** @param {HTMLElement} screen */
 async function mountTopicEditor(screen) {
   const box = /** @type {HTMLTextAreaElement | null} */ (screen.querySelector('textarea[data-wiki-editor="topic"]'));
@@ -183,7 +193,7 @@ async function mountTopicEditor(screen) {
       box.defaultValue = old.value;
       box.value = text;
     }
-    topicEditors.set(box, mountWikiEditor(box, { label: 'Topic text', allowDeleteEmbed: false, calloutLabels: { local: 'At NTFGH' } }));
+    topicEditors.set(box, mountWikiEditor(box, TOPIC_EDITOR));
     screen.querySelector('#preview')?.scrollIntoView(); // the editor is taller or shorter than the box
   } catch (err) { console.warn('guides: the visual editor did not load', err); }
 }
@@ -193,6 +203,7 @@ async function mountTopicEditor(screen) {
 // app-wiki marks them after its own save.
 const wiki = wikiScreens({
   prefix: 'guides',
+  editor: { calloutLabels: CALLOUT_LABELS },
   onDraw: (screen, info) => {
     void mountTopicEditor(screen);
     if (info?.status === 409) router.invalidate();

@@ -72,7 +72,7 @@ for (const way of ['cold load', 'in the shell']) {
     await card.getByLabel('Card title').fill('Mind this');
     await expect(box(page)).toHaveValue(/:::callout warn Mind this\nLast sample line\.\n:::$/);
 
-    await top(page).getByRole('button', { name: 'Preview diff' }).click();
+    await top(page).getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(top(page).locator('#preview ins').first()).toBeVisible();
     await expect(visual(page).locator('.wk-ed-card', { hasText: 'Last sample line.' })).toBeVisible();
     await expect(top(page).locator('.wk-ed')).toHaveCount(1);
@@ -119,6 +119,83 @@ test('a refusal from the server keeps the text in the visual editor, to put righ
   await top(page).getByRole('button', { name: 'Submit edit' }).click();
   await expect(page).toHaveURL(/\/edit-mo\/queue$/);
   await expect(top(page).locator('summary')).toContainText('approved');
+});
+
+for (const way of ['cold load', 'in the shell']) {
+  test(`a whole MO topic: only the handbook's formatting and cards, and a drawn preview (${way})`, async ({ page }) => {
+    await signIn(page, 'moeditor');
+    if (way === 'cold load') await page.goto(topicUrl);
+    else { await page.goto('/'); await openInShell(page, topicUrl); }
+    await expect(visual(page)).toContainText('Last sample line.');
+    const bar = top(page).getByRole('toolbar');
+    for (const name of ['Bold', 'Heading 2', 'Bullet list', 'Table']) await expect(tool(page, name)).toBeVisible();
+    for (const act of ['italic', 'strike', 'blockquote', 'h3']) await expect(bar.locator(`[data-act="${act}"]`)).toHaveCount(0);
+    for (const name of ['Italic', 'Strikethrough', 'Quote', 'Heading 3']) await expect(tool(page, name)).toHaveCount(0);
+
+    // neither the shortcut nor typed Markdown makes italics
+    await visual(page).getByText('Last sample line.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+i');
+    await page.keyboard.type(' More words.');
+    await expect(visual(page).locator('em')).toHaveCount(0);
+
+    await tool(page, 'Add a card').click();
+    const picker = top(page).getByRole('group', { name: 'Insert a card' });
+    await expect(picker.getByRole('button', { name: 'Card', exact: true })).toHaveCount(0);
+    await picker.getByRole('button', { name: 'Callout: At NTFGH', exact: true }).click();
+    await page.keyboard.type('Made-up local words.');
+    const card = visual(page).locator('.wk-ed-card', { hasText: 'Made-up local words.' });
+    await expect(card.getByLabel('Card type').locator('option')).toHaveText([
+      'Callout: Note', 'Callout: Tip', 'Callout: Caution', 'Callout: Stop', 'Callout: At NTFGH', 'Callout: Key point', 'Details', 'Steps',
+    ]);
+    await expect(box(page)).toHaveValue(/:::callout local\nMade-up local words\.\n:::$/);
+
+    await top(page).getByRole('button', { name: 'Preview', exact: true }).click();
+    const preview = top(page).locator('#preview');
+    const drawn = preview.locator('.wk-callout--local', { hasText: 'Made-up local words.' });
+    await expect(drawn).toBeVisible();
+    await expect(drawn.locator('.wk-callout-t')).toHaveText('At NTFGH');
+    expect(await drawn.evaluate((el) => getComputedStyle(el).borderLeftStyle), 'wiki.css reaches the card').not.toBe('none');
+    await expect(preview.locator('.wk-embed')).toHaveCount(3);
+    await expect(preview.locator('ins').first()).toBeVisible();
+    await expect(preview.locator('[style]')).toHaveCount(0);
+    await expect(top(page).getByRole('alert')).toHaveCount(0);
+  });
+}
+
+test('Steps cards have no title box in a topic', async ({ page }) => {
+  await signIn(page, 'moeditor');
+  await page.goto(topicUrl);
+  await tool(page, 'Add a card').click();
+  await top(page).getByRole('group', { name: 'Insert a card' }).getByRole('button', { name: 'Steps', exact: true }).click();
+  await page.keyboard.type('Only step');
+  const card = visual(page).locator('.wk-ed-card', { hasText: /^/ }).filter({ has: page.locator('ol') });
+  await expect(card).toHaveCount(1);
+  await expect(card.getByLabel('Card title')).toBeHidden();
+});
+
+test('Preview says what the handbook would refuse, beside the drawn text; putting it right clears it', async ({ page }) => {
+  await signIn(page, 'moeditor');
+  await page.goto(topicUrl);
+  await visual(page).getByText('Last sample line.').click({ clickCount: 3 });
+  await page.keyboard.type('Run it at 10 mL/hr.');
+  await top(page).getByRole('button', { name: 'Preview', exact: true }).click();
+  const alert = top(page).locator('#preview').getByRole('alert');
+  await expect(alert).toContainText('use /h not /hr');
+  await expect(alert).toBeInViewport();
+  await expect(visual(page)).toContainText('Run it at 10 mL/hr.');
+  await visual(page).getByText('Run it at 10 mL/hr.').click({ clickCount: 3 });
+  await page.keyboard.type('Run it at 10 mL/h.');
+  await top(page).getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(top(page).locator('#preview')).toContainText('Run it at 10 mL/h.');
+  await expect(top(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a wiki edit screen calls the local callout At NTFGH too', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/ac/edit');
+  await tool(page, 'Add a card').click();
+  await expect(top(page).getByRole('group', { name: 'Insert a card' }).getByRole('button', { name: 'Callout: At NTFGH' })).toBeVisible();
 });
 
 test.describe('without JavaScript', () => {

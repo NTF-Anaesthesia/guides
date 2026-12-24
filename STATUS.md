@@ -14,6 +14,9 @@
 - Nothing.
 
 ## Next
+- 24 Dec 2026: app-wiki 0.3.1, the handbook's writing rules on `/edit-mo` (Preview and Submit) and a drawn topic preview
+  are prepared for review. `src/topic-md.js` and `src/content-rules.js` come from `NTF-Anaesthesia/mo` PR #51: merge
+  that one first.
 - 24 Dec 2026: app-wiki 0.3.0 (visual editor) and whole-topic MO edits (`/edit-mo?mode=topic`) are prepared for review.
   Apply migration 0008 before merging. The handbook's side is `NTF-Anaesthesia/mo` PR #50.
 - 24 Dec 2026: app-wiki 0.2.0 and the MO edit queue are prepared for review. Migration 0007 adds page edit tags

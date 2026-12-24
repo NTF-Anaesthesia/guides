@@ -4,6 +4,7 @@
 import { CORE_UI, CORE_WIKI, esc, KIT } from './http.js';
 import { canEditMo, isMember, memberLevelLabel } from './levels.js';
 import { MAX_MO_NOTE, MAX_MO_TEXT } from './mo-edits.js';
+import { MO_GUIDE } from './mo-topic.js';
 import { contentsHtml as wikiContentsHtml, createViews, diffHtml, foldDiff, lineDiff, PATHS, renderMarkdown, summaryText } from 'app-wiki';
 
 const V = createViews({ changesSub: 'The latest 50 saves on the guides you can read.' });
@@ -133,9 +134,9 @@ export function layout(ctx, { title, body, back = false, description = '', backH
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="${KIT}"><link rel="stylesheet" href="${CORE_UI}ui/gestures/screens.css">
 <link rel="stylesheet" href="${CORE_UI}ui/gestures/list.css"><link rel="stylesheet" href="${CORE_UI}ui/gestures/settings.css">
-<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=13">
+<link rel="stylesheet" href="${CORE_WIKI}screens/wiki.css"><link rel="stylesheet" href="/app.css?v=14">
 <link rel="modulepreload" href="${CORE_UI}ui/router.js"><link rel="modulepreload" href="${CORE_WIKI}screens/index.js">
-<script type="module" src="/app.js?v=13"></script>
+<script type="module" src="/app.js?v=14"></script>
 </head><body class="app-body" data-member="${esc(ctx.who ? ctx.who.id : '')}">${bar(ctx, { back, backHref, backLabel })}
 <main class="app-main ui-screens" id="main"><section class="ui-screen" data-title="${esc(title)}">${body}</section></main></body></html>`;
 }
@@ -242,12 +243,30 @@ export function settingsView(ctx) {
   return layout(ctx, { title: 'Settings', back: true, body: SETTINGS_BODY });
 }
 
-export function editMoView(ctx, { page, src, oldText, newText = oldText, note = '', preview = false }) {
+const MAX_PROBLEMS = 20;
+/** What is wrong with the new text. After Preview it stands above the preview (the screen scrolls there), else above the form. */
+function moProblems(problems, { preview = false, live = '' } = {}) {
+  if (!problems.length) return '';
+  const kept = preview ? 'The handbook would refuse this, so it cannot be submitted yet.' : 'Your text is still below.';
+  const more = problems.length - MAX_PROBLEMS;
+  const words = problems.length === 1 ? `<p>${esc(problems[0])} ${kept}</p>`
+    : `<p>${problems.length} things to put right. ${preview ? 'The handbook would refuse them, so this cannot be submitted yet.' : kept}</p><ul>${problems.slice(0, MAX_PROBLEMS).map((p) => `<li>${esc(p)}</li>`).join('')}` +
+      `${more > 0 ? `<li>And ${more} more.</li>` : ''}</ul>`;
+  const link = live ? `<p><a href="${esc(live)}" target="_blank" rel="noopener">Open the live topic in a new tab</a></p>` : '';
+  return `<div class="guide-error" role="alert">${words}${link}</div>`;
+}
+
+/** The topic as cards. Its links are the handbook's own, and open in a new tab so the text in the box is not lost. */
+const moTopicHtml = (text) => renderGuideMarkdown(text).replace(/<a href="([^"]*)"/g, (_, href) =>
+  `<a target="_blank" href="${/^(?:#|\.\.\/)/.test(href) ? MO_GUIDE : ''}${href}"`);
+
+export function editMoView(ctx, { page, src, oldText, newText = oldText, note = '', preview = false, problems = [] }) {
   // JSON preserves line endings in the quote through browser form encoding.
   return layout(ctx, {
     title: 'Propose an MO edit',
     back: true,
     body: `<h1 class="app-large-title">Propose an MO edit</h1>
+${preview ? '' : moProblems(problems)}
 <p class="app-text">Topic <strong>${esc(page)}</strong> · Field <code>${esc(src)}</code></p>
 <h2 class="app-section-header">Old text</h2><pre class="guide-mo-text">${esc(oldText)}</pre>
 <form method="post" action="/edit-mo">
@@ -255,18 +274,20 @@ export function editMoView(ctx, { page, src, oldText, newText = oldText, note = 
 <input type="hidden" name="quote" value="${esc(JSON.stringify(oldText))}">
 <label class="app-field"><span class="app-field-label">New text</span>
 <textarea class="app-input guide-box" name="new_text" rows="8" maxlength="${MAX_MO_TEXT}">\n${esc(newText)}</textarea></label>
-${moFormEnd({ oldText, newText, note, preview })}`,
+${moFormEnd({ note, previewLabel: 'Preview diff' })}` + (preview ? `<section class="guide-preview" id="preview">${moProblems(problems, { preview })}
+<h2 class="app-section-header">Diff preview</h2>
+${moDiff(oldText, newText)}</section>` : ''),
   });
 }
 
 // A whole topic, in the visual editor (public/app.js puts it on the box; without it the box takes the Markdown).
-export function editMoTopicView(ctx, { page, src, oldText, newText = oldText, note = '', preview = false, error = '' }) {
+export function editMoTopicView(ctx, { page, src, oldText, newText = oldText, note = '', preview = false, problems = [] }) {
   const live = `/edit-mo?${new URLSearchParams({ mode: 'topic', page, src })}`;
   return layout(ctx, {
     title: 'Edit an MO topic',
     back: true,
     body: `<h1 class="app-large-title">Edit an MO topic</h1>
-${error ? `<div class="guide-error" role="alert"><p>${esc(error)} Your text is still below.</p><p><a href="${esc(live)}" target="_blank" rel="noopener">Open the live topic in a new tab</a></p></div>` : ''}
+${preview ? '' : moProblems(problems, { live })}
 <p class="app-text">Topic <strong>${esc(page)}</strong> · <code>${esc(src)}</code></p>
 <p class="app-text">Quizzes, checklists, drug cards and other special blocks are locked: you can move them, not change them.</p>
 <form method="post" action="/edit-mo">
@@ -275,20 +296,25 @@ ${error ? `<div class="guide-error" role="alert"><p>${esc(error)} Your text is s
 <input type="hidden" name="old_text" value="${esc(oldText)}">
 <label class="app-field"><span class="app-field-label">Topic text</span>
 <textarea class="app-input guide-box" name="new_text" rows="20" data-wiki-editor="topic">\n${esc(newText)}</textarea></label>
-${moFormEnd({ oldText, newText, note, preview })}`,
+${moFormEnd({ note, previewLabel: 'Preview' })}` + (preview ? `<section class="guide-preview" id="preview">${moProblems(problems, { preview })}
+<h2 class="app-section-header">Preview</h2>
+<div class="app-text guide-text">${moTopicHtml(newText)}</div>
+<h2 class="app-section-header">What changed</h2>
+${moDiff(oldText, newText)}</section>` : ''),
   });
 }
 
-// The end of both MO forms: the note, what gets published, the buttons, and the diff after Preview.
-function moFormEnd({ oldText, newText, note, preview }) {
+const moDiff = (oldText, newText) => diffHtml(foldDiff(lineDiff(oldText, newText)));
+
+// The end of both MO forms: the note, what gets published and the buttons.
+function moFormEnd({ note, previewLabel }) {
   return `<label class="app-field"><span class="app-field-label">Private note (optional)</span>
 <textarea class="app-input" name="note" rows="3" maxlength="${MAX_MO_NOTE}">\n${esc(note)}</textarea></label>
 <p class="app-text">Approved new words are published by design; the free note and who sent it never are.</p>
 <div class="app-btn-row"><button class="app-btn app-btn--primary" type="submit" name="action" value="submit">Submit edit</button>
-<button class="app-btn app-btn--outline" type="submit" name="action" value="preview" formaction="/edit-mo#preview">Preview diff</button>
+<button class="app-btn app-btn--outline" type="submit" name="action" value="preview" formaction="/edit-mo#preview">${previewLabel}</button>
 <a class="app-btn app-btn--plain" href="/edit-mo/queue">MO edit queue</a></div>
-</form>` + (preview ? `<section class="guide-preview" id="preview"><h2 class="app-section-header">Diff preview</h2>
-${diffHtml(foldDiff(lineDiff(oldText, newText)))}</section>` : '');
+</form>`;
 }
 
 export function moQueueView(ctx, rows) {
@@ -316,7 +342,7 @@ ${actions}</details></li>`;
   });
 }
 
-// app-wiki 0.3.0's page view has no renderer options. Use the shared page helpers with Guides' callout labels.
+// app-wiki 0.3.1's page view has no renderer options. Use the shared page helpers with Guides' callout labels.
 export function pageView(ctx, { page, rev, editable, history, saved, restored, unchanged }) {
   const editHref = editable ? PATHS.edit(page.slug) : '';
   const toc = [];

@@ -10,8 +10,14 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - The MO edit queue stores proposals in D1. Only the proposed replacement belongs in publication output. Keep the
   private note and submitter details in the queue. The publishing stage needs to match the old quote to the addressed
   source field before applying a proposal.
-- `src/topic-md.js` is an exact copy of `mo/guide/js/topic-md.js` in `NTF-Anaesthesia/mo`. The publisher compares the
-  stored old text with its own Markdown of the topic, so copy any change there here too, or every topic edit is stale.
+- `src/topic-md.js` and `src/content-rules.js` mirror `mo/guide/js/topic-md.js` and `mo/guide/js/content-rules.js` in
+  `NTF-Anaesthesia/mo`, byte for byte: never edit them here. The publisher compares the stored old text with its own
+  Markdown of the topic, so copy any change there here too, or topic edits go stale. `test/mo-rules.test.mjs` compares
+  them, and tries every real topic, against a checkout of mo: `MO_REPO=<path> node tools/check.mjs` (skipped without
+  one, so also on GitHub).
+- `/edit-mo` runs the handbook's rules (`moFieldProblems`, `moTopicProblems` in `src/mo-edits.js`) on Preview and Submit.
+  Preview answers 200 with the problems above the preview; Submit saves nothing and answers 400 with the text kept.
+- What the topic editor leaves out (`TOPIC_EDITOR` in `public/app.js`) follows what `src/topic-md.js` refuses.
   A locked block's id (`mo-block-<path>-<hash8>`) holds a hash of its content, so a changed or swapped quiz is stale too.
 - A handbook module is read up to 512 KB (`MAX_MO_MODULE_BYTES`). A longer, unreadable or misshapen one is a 503.
 - The wiki's edit screens open in app-wiki's visual editor. Browser tests that type into the plain box start with

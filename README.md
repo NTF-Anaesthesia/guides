@@ -51,7 +51,7 @@ or a shared link always gets a whole page.
 | `GET /changes` | Recent changes, for members. |
 | `GET /settings` | Settings: Version, Check for updates, About (app core's settings screen). No page text. |
 | `GET /edit-mo?page=<topic>&src=<field>&quote=<old-text>`, `POST /edit-mo` | Preview and propose a handbook edit. Admins and members with the `mo-editor` tag can submit. |
-| `GET /edit-mo?mode=topic&page=<title>&src=<module>/<topic>`, `POST /edit-mo` | The same for a whole topic, in the visual editor. |
+| `GET /edit-mo?mode=topic&page=<title>&src=<module>/<topic>`, `POST /edit-mo` | The same for a whole topic, in the visual editor; Preview draws the cards and the diff. |
 | `GET /edit-mo/queue`, `POST /edit-mo/queue` | Admins and MO editors can see recent proposals. Admins can approve or decline waiting edits. |
 
 A link-preview fetcher (WhatsApp, Telegram and the like) has no session, so it gets the sign-in view: a neutral card.

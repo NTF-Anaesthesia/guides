@@ -9,7 +9,8 @@ import { blocksToMarkdown } from './topic-md.js';
 
 export { blocksToMarkdown, markdownToBlocks, proseStrings } from './topic-md.js';
 
-export const MO_CONTENT = 'https://mo.anantf.com/guide/js/content/';
+export const MO_GUIDE = 'https://mo.anantf.com/guide/';
+export const MO_CONTENT = `${MO_GUIDE}js/content/`;
 const TOPIC_SRC = /^([a-z0-9-]+)\/([a-z0-9-]+)$/;
 const FETCH_TIMEOUT_MS = 5000;
 export const MAX_MO_MODULE_BYTES = 512 * 1024;
