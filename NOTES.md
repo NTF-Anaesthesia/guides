@@ -115,3 +115,5 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   so nothing shows after Sign out without a server check; Save while the browser says it is offline sends nothing and
   says the text is kept (a dead Wi-Fi that still claims online ends on the browser's own error page; the text is kept
   either way). No service-worker fetch handler: it would store pages on the device.
+- Known and accepted (29 Dec 2026): following an in-app link to a `#heading` at an old address loads the page whole, so
+  Back then opens the guides home. No current page has such a link; use the new addresses in new text.
