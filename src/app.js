@@ -8,6 +8,7 @@ import { canEdit, canEditMo, canRead, canSeeHistory, isMember, readableLevels } 
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
 import { MAX_MO_TOPIC_TEXT, moFieldProblems, moLengthError, moNewText, moTopicProblems, validMoAddress, validMoTopicAddress } from './mo-edits.js';
 import { loadMoTopic } from './mo-topic.js';
+import { RETIRED } from './retired.js';
 import { partHeaders } from 'app-wiki';
 import {
   changesView, conflictView, editMoTopicView, editMoView, editView, historyView, homeView, lockedView, messageView, moQueueView, pageView,
@@ -35,12 +36,6 @@ const RESERVED = new Set(['changes', 'settings', 'edit-mo']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const MAX_MO_FORM_BYTES = 1_200_000; // a topic's old and new text, 64000 characters each, at up to 9 bytes a character
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
-// Old addresses: a retired page's (baby-mo, still in the database with its history) and a renamed page's (new-mo and
-// junior, now start and work; migration 0009). Every address of theirs sends a signed-in member straight to the page
-// there now (anyone who is not a member goes home), before any database read. A slug listed here has no card and no line
-// in Recent changes.
-const RETIRED = new Map([['baby-mo', 'start'], ['new-mo', 'start'], ['junior', 'work']]);
-
 const slugOf = (s) => (SLUG.test(s) && !RESERVED.has(s) ? s : null);
 const pagePath = (re) => (p) => {
   const m = p.match(re);

@@ -8,6 +8,7 @@
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.154/ui/router.js';
 import { wikiScreens } from 'https://core.anawj.com/wiki/0.3.1/screens/index.js';
 import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.3.1/screens/drafts.js';
+import { moveDrafts, sayMoved } from './moved.js';
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.154/';
 const CORE_WIKI = 'https://core.anawj.com/wiki/0.3.1/';
@@ -242,9 +243,13 @@ function startShell() {
     router.back();
   });
 
+  // Before wiki.start, which drops the mark of a save just sent.
+  const refused = moveDrafts(sessionStore(window), draftKeys('guides'), document.body.dataset.member || '');
   router.start();
   wiki.start(router);
   bar();
+  const landed = router.current();
+  if (refused && landed) sayMoved(landed.screen, refused);
   // A cold load or reload of /settings: the server drew the frame, the router adopted it; fill it.
   {
     const cur = router.current();

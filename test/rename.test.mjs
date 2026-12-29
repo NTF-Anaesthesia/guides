@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, PART } from '../src/app.js';
 import { canEdit } from '../src/levels.js';
+import { RETIRED } from '../src/retired.js';
+import { renderGuideMarkdown } from '../src/views.js';
+import { moveDrafts, RENAMED } from '../public/moved.js';
 import { applyMigration, migratedDb, migrationFiles } from './d1.mjs';
 import { PEOPLE, PRIVATE, plantMarkers, req, revisionsOf, testEnv } from './helpers.mjs';
 
@@ -187,4 +190,52 @@ test('home and Recent changes: one card per active guide, current slugs and titl
     assert.ok(changes.includes(title.replace('&', '&amp;')), title);
   }
   assert.equal([...changes.matchAll(/href="\/[a-z-]+\/rev\/\d+/g)].length, visible.length);
+});
+
+test('a link to a heading on an old address is drawn with the new one; other links are left alone', () => {
+  const href = (to) => /href="([^"]*)"/.exec(renderGuideMarkdown(`[x](${to})`))[1];
+  for (const [from, to] of Object.entries(OLD)) {
+    for (const start of ['/', `${ORIGIN}/`, '', './']) {
+      assert.equal(href(`${start}${from}#a-part`), `${start}${to}#a-part`);
+    }
+    assert.equal(href(`/${from}?x=1#a-part`), `/${to}?x=1#a-part`);
+    assert.equal(href(`/${from}`), `/${from}`); // the redirect sends this one on
+  }
+  for (const other of ['/junior-notes#a', '/ac#junior', '#junior', 'https://example.com/junior#a', '/start/junior#a']) {
+    assert.equal(href(other), other);
+  }
+  assert.ok(renderGuideMarkdown('`<a href="/junior#a">`').includes('/junior#a'));
+});
+
+// sessionStorage, as far as moveDrafts uses it
+function store(entries) {
+  const m = new Map(Object.entries(entries));
+  return {
+    m, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k),
+    key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; },
+  };
+}
+const KEYS = { PREFIX: 'guides-draft:', PENDING: 'guides-pending' };
+
+test('unsaved text under a renamed address moves to the new one, and a save refused there is reported', () => {
+  assert.deepEqual(RENAMED, Object.fromEntries([...RETIRED].filter(([from]) => from !== 'baby-mo')));
+  const s = store({
+    'guides-draft:7:junior:all': 'a', 'guides-draft:7:new-mo:2': 'b', 'guides-draft:7:ac:all': 'c',
+    'guides-draft:8:junior:all': 'another member', 'guides-pending': 'guides-draft:7:new-mo:2',
+  });
+  assert.deepEqual(moveDrafts(s, KEYS, '7'), { href: '/start/edit?section=2', moved: true });
+  assert.deepEqual(Object.fromEntries(s.m), {
+    'guides-draft:7:work:all': 'a', 'guides-draft:7:start:2': 'b', 'guides-draft:7:ac:all': 'c',
+    'guides-draft:8:junior:all': 'another member', 'guides-pending': 'guides-draft:7:new-mo:2',
+  });
+  // newer text already at the new address is kept, and the old one waits
+  const both = store({ 'guides-draft:7:junior:all': 'old', 'guides-draft:7:work:all': 'new', 'guides-pending': 'guides-draft:7:junior:all' });
+  assert.deepEqual(moveDrafts(both, KEYS, '7'), { href: '/work/edit', moved: false });
+  assert.equal(both.getItem('guides-draft:7:work:all'), 'new');
+  assert.equal(both.getItem('guides-draft:7:junior:all'), 'old');
+  // no save on its way: moved quietly; signed out: left alone
+  assert.equal(moveDrafts(store({ 'guides-draft:7:junior:all': 'a' }), KEYS, '7'), null);
+  const out = store({ 'guides-draft:7:junior:all': 'a' });
+  assert.equal(moveDrafts(out, KEYS, ''), null);
+  assert.equal(out.getItem('guides-draft:7:junior:all'), 'a');
 });

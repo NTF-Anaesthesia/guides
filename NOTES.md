@@ -49,8 +49,9 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   every reader with no text of a page he may not read.
 - 29 Dec 2026: open pages are edited at their `edit_level`, never below senior (`canEdit` in `src/levels.js`).
 - 29 Dec 2026: renaming a page's address: an UPDATE of `slug` in a migration (ids and history stay) and an entry in
-  `RETIRED` (`src/app.js`) from each old slug straight to the current one, so it stays a single hop. Unsaved text a
-  browser kept under the old slug is not brought back on the new address.
+  `RETIRED` (`src/retired.js`) from each old slug straight to the current one, so it stays a single hop. Links to a
+  `#heading` on an old slug are drawn with the new one (a page part's redirect drops the heading). Also list a rename
+  in `public/moved.js`: it moves unsaved text to the new address and says when a save sent to the old one was refused.
 - Tests: `node tools/check.mjs`. Page text in tests is invented marker text; the level matrix checks that no marker
   reaches a viewer below its page's level and that none is in `public/`, `src/`, `migrations/` or `tools/`.
 - Card summaries on the home page are shown to everyone signed in, even for locked pages: never put guide text in a
