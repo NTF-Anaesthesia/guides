@@ -8,7 +8,7 @@
 import { createRouter } from 'https://core.anawj.com/ui/1.0.0-rc.154/ui/router.js';
 import { wikiScreens } from 'https://core.anawj.com/wiki/0.3.1/screens/index.js';
 import { draftKeys, sessionStore, settlePending, startDrafts } from 'https://core.anawj.com/wiki/0.3.1/screens/drafts.js';
-import { moveDrafts, sayMoved } from './moved.js';
+import { loadWhole, moveDrafts, sayMoved, showKept } from './moved.js';
 
 const CORE_UI = 'https://core.anawj.com/ui/1.0.0-rc.154/';
 const CORE_WIKI = 'https://core.anawj.com/wiki/0.3.1/';
@@ -202,12 +202,14 @@ async function mountTopicEditor(screen) {
 // A screen drawn with 409 (a conflict on Save, "The page changed" on Restore) means the page was saved by someone else
 // meanwhile: the screens kept under it are drawn again when Back reaches them, so Back never shows the older text.
 // app-wiki marks them after its own save.
+const member = () => document.body.dataset.member || '';
 const wiki = wikiScreens({
   prefix: 'guides',
   editor: { calloutLabels: CALLOUT_LABELS },
   onDraw: (screen, info) => {
     void mountTopicEditor(screen);
     if (info?.status === 409) router.invalidate();
+    showKept(screen, info.url, sessionStore(window), draftKeys('guides'), member());
     bar();
   },
 });
@@ -244,12 +246,16 @@ function startShell() {
   });
 
   // Before wiki.start, which drops the mark of a save just sent.
-  const refused = moveDrafts(sessionStore(window), draftKeys('guides'), document.body.dataset.member || '');
+  const refused = moveDrafts(sessionStore(window), draftKeys('guides'), member());
+  document.addEventListener('click', loadWhole, true);
   router.start();
   wiki.start(router);
   bar();
   const landed = router.current();
-  if (refused && landed) sayMoved(landed.screen, refused);
+  // Someone who can no longer edit is shown the text itself; anyone else whose save was refused, the way to the editor.
+  if (landed && !showKept(landed.screen, landed.url, sessionStore(window), draftKeys('guides'), member()) && refused) {
+    sayMoved(landed.screen, refused);
+  }
   // A cold load or reload of /settings: the server drew the frame, the router adopted it; fill it.
   {
     const cur = router.current();

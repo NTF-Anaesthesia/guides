@@ -6,18 +6,11 @@ import { canEditMo, isMember, memberLevelLabel } from './levels.js';
 import { MAX_MO_NOTE, MAX_MO_TEXT } from './mo-edits.js';
 import { MO_GUIDE } from './mo-topic.js';
 import { contentsHtml as wikiContentsHtml, createViews, diffHtml, foldDiff, lineDiff, PATHS, renderMarkdown, summaryText } from 'app-wiki';
-import { RETIRED } from './retired.js';
 
 const V = createViews({ changesSub: 'The latest 50 saves on the guides you can read.' });
 
-// A link to a heading on an old address is drawn with the new one: the shell's page parts are sent on by a 401, which
-// cannot carry the #heading. (Links without one are sent on by the redirect.)
-const OLD_HEADING_LINK = new RegExp(
-  `(<a href="(?:(?:https://guides\\.anantf\\.com)?/|\\./)?)(${[...RETIRED.keys()].join('|')})(?=(?:/[^"?#]*)?(?:\\?[^"#]*)?#)`, 'g');
-
 export const renderGuideMarkdown = (text, options = {}) =>
-  renderMarkdown(text, { ...options, calloutLabels: { local: 'At NTFGH' } })
-    .replace(OLD_HEADING_LINK, (_, start, slug) => `${start}${RETIRED.get(slug)}`);
+  renderMarkdown(text, { ...options, calloutLabels: { local: 'At NTFGH' } });
 
 // Lucide "settings" (ISC licence; the same drawing as app-ui's icons/lucide.js), in the bar; the link's name is "Settings".
 const ICON_SETTINGS = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" ' +

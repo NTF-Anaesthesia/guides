@@ -5,7 +5,7 @@ import { handle, PART } from '../src/app.js';
 import { canEdit } from '../src/levels.js';
 import { RETIRED } from '../src/retired.js';
 import { renderGuideMarkdown } from '../src/views.js';
-import { moveDrafts, RENAMED } from '../public/moved.js';
+import { loadWhole, moveDrafts, OLD_ADDRESSES, RENAMED } from '../public/moved.js';
 import { applyMigration, migratedDb, migrationFiles } from './d1.mjs';
 import { PEOPLE, PRIVATE, plantMarkers, req, revisionsOf, testEnv } from './helpers.mjs';
 
@@ -192,19 +192,27 @@ test('home and Recent changes: one card per active guide, current slugs and titl
   assert.equal([...changes.matchAll(/href="\/[a-z-]+\/rev\/\d+/g)].length, visible.length);
 });
 
-test('a link to a heading on an old address is drawn with the new one; other links are left alone', () => {
-  const href = (to) => /href="([^"]*)"/.exec(renderGuideMarkdown(`[x](${to})`))[1];
-  for (const [from, to] of Object.entries(OLD)) {
-    for (const start of ['/', `${ORIGIN}/`, '', './']) {
-      assert.equal(href(`${start}${from}#a-part`), `${start}${to}#a-part`);
-    }
-    assert.equal(href(`/${from}?x=1#a-part`), `/${to}?x=1#a-part`);
-    assert.equal(href(`/${from}`), `/${from}`); // the redirect sends this one on
+test('a tapped link to a heading on an old address is left to the browser; other links are the router\'s', () => {
+  assert.deepEqual([...OLD_ADDRESSES].sort(), [...RETIRED.keys()].sort());
+  const tapped = (to) => {
+    const u = new URL(to, `${ORIGIN}/work/rev/3`);
+    const attrs = {};
+    const a = {
+      hash: u.hash, origin: u.origin, pathname: u.pathname, ownerDocument: { location: { origin: ORIGIN } },
+      setAttribute: (k, v) => { attrs[k] = v; },
+    };
+    loadWhole({ target: { closest: () => a } });
+    return attrs['data-route'] === 'off';
+  };
+  for (const from of Object.keys(OLD)) {
+    for (const to of [`/${from}#a`, `../../${from}#a`, `${ORIGIN}/${from}?x=1#a`, `/${from}/rev/1#a`]) assert.equal(tapped(to), true, to);
+    assert.equal(tapped(`/${from}`), false, from); // no heading: the part's 401 sends this one on
   }
   for (const other of ['/junior-notes#a', '/ac#junior', '#junior', 'https://example.com/junior#a', '/start/junior#a']) {
-    assert.equal(href(other), other);
+    assert.equal(tapped(other), false, other);
   }
-  assert.ok(renderGuideMarkdown('`<a href="/junior#a">`').includes('/junior#a'));
+  // the text is stored and drawn as written
+  assert.ok(renderGuideMarkdown('[x](/junior#a)').includes('href="/junior#a"'));
 });
 
 // sessionStorage, as far as moveDrafts uses it
