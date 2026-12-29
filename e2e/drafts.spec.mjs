@@ -76,7 +76,7 @@ test('tapping Sign out keeps drafts (cancelled: still kept) until a page with no
 
 test('"Use another Google account" counts as a Sign out tap: drafts kept on the tap', async ({ page }) => {
   await signIn(page, 'none');
-  await page.goto('/junior');
+  await page.goto('/work');
   await page.evaluate((k) => sessionStorage.setItem(k, JSON.stringify({ text: 'typed', base: '1' })), 'guides-draft:101:ac:all');
   await page.route('**/signout*', (r) => r.fulfill({ status: 204 })); // 204: the browser stays on the page
   await page.evaluate(() => [...document.querySelectorAll('#main a')].find((a) => /another Google account/.test(a.textContent)).click());
@@ -109,18 +109,18 @@ test('sign-in links carry the #section the reader came for, also inside "Use ano
     await page.unroute(`${ID}/**`);
     return new URL(to);
   };
-  await page.goto('/junior#part-3');
+  await page.goto('/work#part-3');
   const signin = await follow(() => [...document.querySelectorAll('#main a')].find((a) => /Sign in with Google/.test(a.textContent)).click());
-  expect(signin.searchParams.get('return')).toMatch(/\/junior#part-3$/);
+  expect(signin.searchParams.get('return')).toMatch(/\/work#part-3$/);
   await signIn(page, 'none');
   await page.goto('/');  // (the same address with another # would not load the page again)
-  await page.goto('/junior#part-3');
+  await page.goto('/work#part-3');
   const sw = await follow(() => [...document.querySelectorAll('#main a')].find((a) => /another Google account/.test(a.textContent)).click());
   const inner = new URL(sw.searchParams.get('return')).searchParams.get('return');
-  expect(inner).toMatch(/\/junior#part-3$/);
+  expect(inner).toMatch(/\/work#part-3$/);
   // No #section: the link goes as the server drew it.
   await page.context().clearCookies();
-  await page.goto('/junior');
+  await page.goto('/work');
   const drawn = await page.locator('#main a:has-text("Sign in with Google")').getAttribute('href');
   const plain = await follow(() => [...document.querySelectorAll('#main a')].find((a) => /Sign in with Google/.test(a.textContent)).click());
   expect(plain.href).toBe(drawn);

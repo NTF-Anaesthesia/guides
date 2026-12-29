@@ -42,7 +42,7 @@ function seed() {
   };
   set('leave-and-call', LONG);
   set('ac', SHORT);
-  set('junior', `## Members part\n\nMade-up members-only text ZQXLOCKEDTEXT.\n\n${LONG}`);
+  set('work', `## Members part\n\nMade-up members-only text ZQXLOCKEDTEXT.\n\n${LONG}`);
   set('home', 'Made-up welcome line.');
   env = {
     DB,

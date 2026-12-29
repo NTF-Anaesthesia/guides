@@ -14,21 +14,21 @@ test('home: signed out is the sign-in view and nothing else', async () => {
   assert.equal(cards(body), 0);
   assert.equal((body.match(/Sign in with Google/g) || []).length, 1);
   assert.ok(body.includes('https://id.anantf.com/signin?return=https%3A%2F%2Fguides.anantf.com%2F'));
-  for (const t of ['Leave and call', 'Baby MO', 'New MO', 'Duties', 'Senior resident guide', 'AC guide', 'Handbook', 'href="/settings"', 'mo.anantf.com']) assert.ok(!body.includes(t), t);
+  for (const t of ['Leave &amp; Call', 'Baby MO', 'Starting at', 'Working at', 'Registrar On Call', 'AC Guide', 'Handbook', 'href="/settings"', 'mo.anantf.com']) assert.ok(!body.includes(t), t);
 });
 
-test('home: the handbook card sits above the senior resident guide, and no Baby MO card or test link', async () => {
+test('home: the handbook card sits above the registrar guide, and no Baby MO card or test link', async () => {
   const env = testEnv();
   const body = await (await handle(req('/', { identity: 'none' }), env)).text();
   assert.equal(cards(body), 6);
-  const order = ['/leave-and-call"', '/new-mo"', '/junior"', 'https://mo.anantf.com/guide/"', '/senior-resident"', '/ac"'].map((h) => body.indexOf(`href="${h}`));
+  const order = ['/leave-and-call"', '/start"', '/work"', 'https://mo.anantf.com/guide/"', '/senior-resident"', '/ac"'].map((h) => body.indexOf(`href="${h}`));
   assert.ok(order.every((i) => i > 0), String(order));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(body.includes('Anaesthesia Clinical Handbook'));
   assert.ok(!body.includes('baby-mo') && !body.includes('Baby MO') && !body.includes('mo.anantf.com/test'));
 });
 
-test('home: a senior resident sees who can add them to the AC guide only', async () => {
+test('home: a senior resident sees who can add them to the AC Guide only', async () => {
   const env = testEnv();
   const body = await (await handle(req('/', { identity: 'senior' }), env)).text();
   assert.ok(body.includes('Signed in as Siti Rahman, Senior resident.'));
@@ -52,7 +52,7 @@ test('home: signed in but not added sees all four locked with who can add them',
 
 test('a reader at the level gets the text, who saved it and when', async () => {
   const env = testEnv();
-  const res = await handle(req('/junior', { identity: 'resident' }), env);
+  const res = await handle(req('/work', { identity: 'resident' }), env);
   assert.equal(res.status, 200);
   const body = await res.text();
   assert.ok(body.includes('This guide is being moved here.'));

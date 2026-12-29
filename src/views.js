@@ -162,7 +162,7 @@ function card(ctx, page, readable, renderInline) {
 const HANDBOOK_ABOVE = 'senior-resident';
 const HANDBOOK_CARD = '<li class="app-card guide-card"><h2 class="app-card-title guide-card-title">' +
   '<a href="https://mo.anantf.com/guide/">Anaesthesia Clinical Handbook</a></h2>' +
-  '<p class="guide-card-sub">Clinical learning for anaesthesia, open to everyone.</p></li>';
+  '<p class="guide-card-sub">Basic clinical anaesthesia teaching for new MOs, open to everyone.</p></li>';
 
 // "Saved." and friends, after a save or a restore. data-done (a save went through, or had nothing to save) and
 // data-slug tell the page script that the draft of the save it just sent for this page is finished.

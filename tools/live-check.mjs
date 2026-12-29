@@ -8,7 +8,18 @@ const secret = process.env.TEST_DOOR_SECRET;
 if (!secret) { console.error('TEST_DOOR_SECRET missing'); process.exit(2); }
 
 const RANK = { none: 0, mopex: 1, resident: 2, senior: 3, consultant: 4, admin: 4 };
-const PAGES = { 'leave-and-call': -1, 'new-mo': 1, junior: 1, 'senior-resident': 3, ac: 4 };
+const PAGES = { 'leave-and-call': -1, start: 1, work: 1, 'senior-resident': 3, ac: 4 };
+const TITLES = {
+  'leave-and-call': 'Leave &amp; Call Requests', start: 'Starting at NTFGH', work: 'Working at NTFGH',
+  'senior-resident': 'Registrar On Call &amp; Lists', ac: 'AC Guide',
+};
+// Old addresses and where a member lands, in one hop.
+const OLD = { 'baby-mo': 'start', 'new-mo': 'start', junior: 'work' };
+const OLD_PATHS = Object.keys(OLD).flatMap((s) => ['', '/edit', '/edit?section=1', '/history', '/rev/1', '/rev/1/restore'].map((t) => `/${s}${t}`));
+// Who gets the edit controls and the editor.
+const TRAINEE = ['leave-and-call', 'start', 'work', 'senior-resident'];
+const ALL = ['home', ...TRAINEE, 'ac'];
+const EDIT = { none: [], mopex: [], resident: [], senior: TRAINEE, consultant: ALL, admin: ALL };
 let failed = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed++; };
 
@@ -24,7 +35,7 @@ async function cookieFor(bot) {
 // Signed out: every address gives the same view (its sign-in button comes back to that address) and no page part.
 const view = (html) => html.replace(/href="https:\/\/id\.anantf\.com\/signin\?return=[^"]*"/, 'href=""');
 let first = '';
-for (const path of ['/', '/leave-and-call', '/baby-mo', '/new-mo', '/junior', '/ac', '/ac/history', '/junior/edit?section=1', '/changes', '/settings', '/guides', '/no-such-page']) {
+for (const path of ['/', '/leave-and-call', '/start', '/work', '/ac', '/ac/history', '/work/edit?section=1', ...OLD_PATHS, '/changes', '/settings', '/guides', '/no-such-page']) {
   const r = await fetch(`${base}${path}`, { redirect: 'manual' });
   const text = await r.text();
   first ||= view(text);
@@ -48,11 +59,18 @@ for (const who of Object.keys(RANK)) {
   ok(home.status === 200 && locked === expectLocked, `${who}: home 200, ${locked} locked cards (want ${expectLocked})`);
   ok(lockIcons === expectLocked, `${who}: ${lockIcons} visible lock icons (want ${expectLocked})`);
   ok(/script-src 'self'/.test(home.headers.get('Content-Security-Policy') || ''), `${who}: home has the CSP`);
-  const order = ['/junior', 'https://mo.anantf.com/guide/', '/senior-resident'].map((h) => homeText.indexOf(`href="${h}"`));
-  ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], `${who}: handbook card between the duties and senior resident guides`);
-  ok(!homeText.includes('baby-mo') && !homeText.includes('mo.anantf.com/test'), `${who}: no Baby MO card or test link on home`);
-  const gone = await fetch(`${base}/baby-mo`, { headers, redirect: 'manual' });
-  ok(gone.status === 302 && gone.headers.get('Location') === `${base}${RANK[who] >= 1 ? '/new-mo' : '/'}`, `${who}: /baby-mo ${gone.status} to ${gone.headers.get('Location')}`);
+  const order = ['/work', 'https://mo.anantf.com/guide/', '/senior-resident'].map((h) => homeText.indexOf(`href="${h}"`));
+  ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], `${who}: handbook card between Working at NTFGH and the registrar guide`);
+  for (const [slug, title] of Object.entries(TITLES)) {
+    const cards = homeText.split(`<a href="/${slug}">${title}`).length - 1;
+    ok(cards === 1, `${who}: one home card /${slug} "${title}" (${cards})`);
+  }
+  ok(!Object.keys(OLD).some((old) => homeText.includes(`href="/${old}`)) && !homeText.includes('mo.anantf.com/test'), `${who}: no old address or test link on home`);
+  for (const path of OLD_PATHS) {
+    const to = `${base}${RANK[who] >= 1 ? `/${OLD[path.split(/[/?]/)[1]]}` : '/'}`;
+    const gone = await fetch(`${base}${path}`, { headers, redirect: 'manual' });
+    ok(gone.status === 302 && gone.headers.get('Location') === to, `${who}: ${path} ${gone.status} to ${gone.headers.get('Location')}`);
+  }
   for (const [slug, need] of Object.entries(PAGES)) {
     const r = await fetch(`${base}/${slug}`, { headers, redirect: 'manual' });
     const text = await r.text();
@@ -67,14 +85,16 @@ for (const who of Object.keys(RANK)) {
     ok(r.headers.get('Cache-Control') === 'private, no-store, no-transform' && r.headers.get('X-Robots-Tag') === 'noindex',
       `${who}: /${slug} private, no-store, noindex`);
     ok(!text.includes('mo.anantf.com/test'), `${who}: /${slug} has no test link`);
+    const may = EDIT[who].includes(slug);
+    const toggle = text.includes('data-edit-toggle');
+    const link = text.includes(`href="/${slug}/edit`);
+    ok(toggle === may && link === may, `${who}: /${slug} edit controls ${toggle || link ? 'shown' : 'hidden'} (want ${may ? 'shown' : 'hidden'})`);
   }
 }
 const post = await fetch(`${base}/ac`, { method: 'POST', redirect: 'manual' });
 ok(post.status === 403, `signedout: POST /ac is refused (${post.status})`);
 
 // Editing (S5): who gets the edit form and the history; a cross-site save is refused; a preview is drawn by the server.
-const EDIT = { none: [], mopex: ['new-mo', 'junior'], resident: ['new-mo', 'junior'], senior: ['new-mo', 'junior', 'senior-resident'],
-  consultant: ['leave-and-call', 'new-mo', 'junior', 'senior-resident', 'ac'], admin: ['leave-and-call', 'new-mo', 'junior', 'senior-resident', 'ac'] };
 for (const who of Object.keys(RANK)) {
   const cookie = await cookieFor(who);
   const headers = cookie ? { Cookie: cookie } : {};
@@ -88,13 +108,15 @@ for (const who of Object.keys(RANK)) {
     ok(h.status === (seen ? 200 : 403), `${who}: /${slug}/history ${h.status}`);
     ok(h.headers.get('Cache-Control') === 'private, no-store, no-transform', `${who}: /${slug}/history private`);
   }
-  if (who === 'resident') {
+  const intro = await fetch(`${base}/home/edit`, { headers, redirect: 'manual' });
+  ok(intro.status === (EDIT[who].includes('home') ? 200 : 403), `${who}: /home/edit ${intro.status}`);
+  if (who === 'senior') {
     const form = new URLSearchParams({ body: '**hi**', section: '', base_rev: '1', action: 'preview' }).toString();
     const type = { 'Content-Type': 'application/x-www-form-urlencoded' };
-    const cross = await fetch(`${base}/junior/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: 'https://example.com' }, redirect: 'manual' });
-    ok(cross.status === 403, `resident: cross-site POST refused (${cross.status})`);
-    const same = await fetch(`${base}/junior/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: base }, redirect: 'manual' });
-    ok(same.status === 200 && (await same.text()).includes('<strong>hi</strong>'), `resident: preview drawn by the server (${same.status})`);
+    const cross = await fetch(`${base}/work/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: 'https://example.com' }, redirect: 'manual' });
+    ok(cross.status === 403, `senior: cross-site POST refused (${cross.status})`);
+    const same = await fetch(`${base}/work/edit`, { method: 'POST', body: form, headers: { ...headers, ...type, Origin: base }, redirect: 'manual' });
+    ok(same.status === 200 && (await same.text()).includes('<strong>hi</strong>'), `senior: preview drawn by the server (${same.status})`);
   }
   const ch = await fetch(`${base}/changes`, { headers, redirect: 'manual' });
   ok(ch.status === (RANK[who] >= 1 ? 200 : 403), `${who}: /changes ${ch.status}`);
