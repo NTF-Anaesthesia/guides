@@ -47,6 +47,12 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
 - Before a deploy that changes what is read from the database: `node tools/d1-copy-check.mjs <export.sql>` against a
   copy of the live D1 (exported outside the repo, deleted after): schema against the migrations, and every screen for
   every reader with no text of a page he may not read.
+- 29 Dec 2026: open pages are edited at their `edit_level`, never below senior (`canEdit` in `src/levels.js`).
+- 29 Dec 2026: renaming a page's address: an UPDATE of `slug` in a migration (ids and history stay) and an entry in
+  `RETIRED` (`src/retired.js`) from each old slug straight to the current one, so it stays a single hop. List it in
+  `public/moved.js` too: a tapped `#heading` link to an old slug loads whole (a page part's redirect drops the
+  heading), unsaved text moves to the new address, a refused save is reported, and someone who can no longer edit is
+  shown their text, read-only, on the new page.
 - Tests: `node tools/check.mjs`. Page text in tests is invented marker text; the level matrix checks that no marker
   reaches a viewer below its page's level and that none is in `public/`, `src/`, `migrations/` or `tools/`.
 - Card summaries on the home page are shown to everyone signed in, even for locked pages: never put guide text in a
@@ -109,3 +115,5 @@ Lasting rules live in `AGENTS.md`. Points worth remembering (how to test, gotcha
   so nothing shows after Sign out without a server check; Save while the browser says it is offline sends nothing and
   says the text is kept (a dead Wi-Fi that still claims online ends on the browser's own error page; the text is kept
   either way). No service-worker fetch handler: it would store pages on the device.
+- Known and accepted (29 Dec 2026): following an in-app link to a `#heading` at an old address loads the page whole, so
+  Back then opens the guides home. No current page has such a link; use the new addresses in new text.

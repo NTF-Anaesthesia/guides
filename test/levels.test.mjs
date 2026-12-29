@@ -53,7 +53,7 @@ test('the seeded pages: seven, four locked at the three levels', () => {
   const levels = Object.fromEntries(pagesOf(env).map((p) => [p.slug, p.read_level]));
   assert.deepEqual(levels, {
     home: 'open', 'leave-and-call': 'open', 'baby-mo': 'open',
-    'new-mo': 'mopex', junior: 'mopex', 'senior-resident': 'senior', ac: 'consultant',
+    start: 'mopex', work: 'mopex', 'senior-resident': 'senior', ac: 'consultant',
   });
 });
 
@@ -164,7 +164,7 @@ for (const [label, ID] of [
   test(`the sign-in check ${label}: every address asks to try again`, async () => {
     const env = testEnv({ ID, ID_TIMEOUT_MS: 50 });
     const markers = plantMarkers(env);
-    for (const path of ['/', '/leave-and-call', '/settings', '/ac', '/junior', '/any-member', '/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
+    for (const path of ['/', '/leave-and-call', '/settings', '/ac', '/work', '/any-member', '/leave-and-call/history', '/changes', '/leave-and-call/edit']) {
       const res = await handle(req(path, { identity: 'consultant' }), env);
       assert.equal(res.status, 503, path);
       const body = await res.text();

@@ -8,6 +8,7 @@ import { canEdit, canEditMo, canRead, canSeeHistory, isMember, readableLevels } 
 import { gzipped, hasSessionCookie, html, redirect } from './http.js';
 import { MAX_MO_TOPIC_TEXT, moFieldProblems, moLengthError, moNewText, moTopicProblems, validMoAddress, validMoTopicAddress } from './mo-edits.js';
 import { loadMoTopic } from './mo-topic.js';
+import { RETIRED } from './retired.js';
 import { partHeaders } from 'app-wiki';
 import {
   changesView, conflictView, editMoTopicView, editMoView, editView, historyView, homeView, lockedView, messageView, moQueueView, pageView,
@@ -35,11 +36,6 @@ const RESERVED = new Set(['changes', 'settings', 'edit-mo']);
 const MAX_FORM_BYTES = 300_000; // 90 KB of text, fully percent-encoded (270 KB), plus the other fields
 const MAX_MO_FORM_BYTES = 1_200_000; // a topic's old and new text, 64000 characters each, at up to 9 bytes a character
 const ID_TIMEOUT_MS = 5000; // ntf-id answers in milliseconds; past this, treat the check as failed
-// Pages taken off the site: no card, no line in Recent changes, and every address of theirs sends a signed-in member to
-// the page that replaced them (anyone who is not a member goes home). The page and its history stay in the database:
-// deleting the entry here brings it back.
-const RETIRED = new Map([['baby-mo', 'new-mo']]);
-
 const slugOf = (s) => (SLUG.test(s) && !RESERVED.has(s) ? s : null);
 const pagePath = (re) => (p) => {
   const m = p.match(re);
@@ -165,7 +161,7 @@ function signedOut(ctx) {
   return reply(ctx, signInView(ctx, { kept: keptNote(ctx).trim() }), { status: read && !ctx.moEdit ? 200 : 403 });
 }
 
-// A retired page. For a part, a 401 naming where to go makes app-wiki's screens load that address whole.
+// A retired or renamed page's address. For a part, a 401 naming where to go makes app-wiki's screens load that address whole.
 function retired(ctx, successor) {
   const to = `${ctx.origin}${isMember(ctx.who) ? `/${successor}` : '/'}`;
   const res = ctx.part ? html('', { status: 401 }) : redirect(to, ctx.request.method === 'POST' ? 303 : 302);

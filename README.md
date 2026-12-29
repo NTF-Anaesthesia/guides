@@ -11,13 +11,14 @@ Rules for assistants and contributors: [AGENTS.md](AGENTS.md). State: [STATUS.md
   `ID` to `ntf-id`, which says who the `__Secure-ntf_sid` cookie belongs to and at what level.
 - Sign-in first: signed out, every address answers the same sign-in view (`signInView`, status 200; 403 for a POST),
   whose button comes back to the address asked for (`public/app.js` adds the `#heading`).
-- Pages have a read level (`open`, meaning anyone signed in, `signedin`, `resident`, `senior`, `consultant`) and an edit level. A page's text is
+- Pages have a read level (`open`, meaning anyone signed in, `signedin`, `resident`, `senior`, `consultant`) and an edit level. A page open to
+  everyone signed in is edited by senior residents and above, or higher if its edit level says so. A page's text is
   sent only after the Worker has checked the level; a signed-in reader below it gets a padlock page (403), never the
   text. Every answer is `Cache-Control: private, no-store` and `X-Robots-Tag: noindex`. Admins read everything.
 - When a page has an `edit_tag`, editing requires read access and either that tag or admin access. Pages with an
   empty or null tag keep their existing edit rules.
-- Retired pages (`RETIRED` in `src/app.js`) have no card and send members to their replacement; page and history stay
-  in the database.
+- Old addresses (`RETIRED` in `src/app.js`: a retired page's, or a renamed page's old one) send members to the page
+  there now and others home. A retired page has no card; it and its history stay in the database.
 - The wiki itself (pages and revisions in D1, section saves that merge onto a newer version, conflicts, history,
   diffs, restore, Recent changes, and Markdown drawn on the server with markdown-it 14.3.3, raw HTML off, no images,
   a link allow-list) is **app-wiki** (installed by `npm run install-deps` from the public release tarball in
@@ -33,7 +34,7 @@ Rules for assistants and contributors: [AGENTS.md](AGENTS.md). State: [STATUS.md
 
 ## Page parts
 
-`/_part<address>` (for example `/_part/resident/history`) answers the same route as `<address>`, with the same level
+`/_part<address>` (for example `/_part/work/history`) answers the same route as `<address>`, with the same level
 checks and headers, but only the screen's HTML: the title in `Wiki-Title`; after a save or restore an empty answer
 with `Wiki-Go: <page address>` in place of the 303; and an empty `401` for a signed-out reader (the shell then loads the
 address itself, whose sign-in view the server draws whole). The shell never fetches a page's own address, so a reload

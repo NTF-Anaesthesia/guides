@@ -12,16 +12,16 @@ const post = (env, path, identity, form, h = {}) => handle(req(path, { identity,
 const unamp = (s) => s.replace(/&amp;/g, '&');
 const idLinks = (html) => [...html.matchAll(/href="(https:\/\/id\.anantf\.com\/[^"]+)"/g)].map((m) => unamp(m[1]));
 
-function setBody(env, body, slug = 'junior') {
+function setBody(env, body, slug = 'work') {
   const db = env.DB.raw;
   const page = db.prepare('SELECT id FROM pages WHERE slug = ?').get(slug);
   const r = db.prepare("INSERT INTO revisions (page, body, author, author_name, at, note) VALUES (?, ?, 9, 'Other', ?, 'other')").run(page.id, body, Date.now());
   db.prepare('UPDATE pages SET current_rev = ? WHERE id = ?').run(Number(r.lastInsertRowid), page.id);
   return Number(r.lastInsertRowid);
 }
-const currentBody = (env, slug = 'junior') => env.DB.raw.prepare('SELECT r.id, r.body FROM pages p JOIN revisions r ON r.id = p.current_rev WHERE p.slug = ?').get(slug);
-const saveSection = (env, base, section, body, who = 'resident') =>
-  post(env, `/junior/edit?section=${section}`, who, { body, section: String(section), base_rev: String(base), action: 'save' });
+const currentBody = (env, slug = 'work') => env.DB.raw.prepare('SELECT r.id, r.body FROM pages p JOIN revisions r ON r.id = p.current_rev WHERE p.slug = ?').get(slug);
+const saveSection = (env, base, section, body, who = 'senior') =>
+  post(env, `/work/edit?section=${section}`, who, { body, section: String(section), base_rev: String(base), action: 'save' });
 
 // --- Return addresses echo only what the site reads --------------------------------------------------------------
 
@@ -30,9 +30,9 @@ test('sign-in and sign-out return addresses keep only section and before, and on
   const cases = [
     ['/leave-and-call?q=ZZECHO', 'signedout', 'https://guides.anantf.com/leave-and-call'],
     ['/leave-and-call?q=ZZECHO', 'resident', 'https://guides.anantf.com/leave-and-call'],
-    ['/junior/edit?section=2&q=ZZECHO', 'signedout', 'https://guides.anantf.com/junior/edit?section=2'],
-    ['/junior/edit?section=ZZECHO', 'signedout', 'https://guides.anantf.com/junior/edit'], // the odd value is not echoed
-    ['/junior/history?before=7&x=ZZECHO', 'signedout', 'https://guides.anantf.com/junior/history?before=7'],
+    ['/work/edit?section=2&q=ZZECHO', 'signedout', 'https://guides.anantf.com/work/edit?section=2'],
+    ['/work/edit?section=ZZECHO', 'signedout', 'https://guides.anantf.com/work/edit'], // the odd value is not echoed
+    ['/work/history?before=7&x=ZZECHO', 'signedout', 'https://guides.anantf.com/work/history?before=7'],
   ];
   for (const [path, who, want] of cases) {
     const html = await (await get(env, path, who)).text();
@@ -84,46 +84,46 @@ test('repeated heading, the other member changed his twin: conflict on that sect
 test('history past the oldest version says "No older versions."; "current" marks the current version on any page', async () => {
   const env = testEnv();
   const id = setBody(env, '# A\n\nZZTEXT\n');
-  const old = await (await get(env, '/junior/history?before=1', 'resident')).text();
+  const old = await (await get(env, '/work/history?before=1', 'resident')).text();
   assert.ok(old.includes('No older versions.'));
   assert.ok(!old.includes('No versions yet.'));
-  const far = await (await get(env, '/junior/history?before=9999999', 'resident')).text();
-  const row = far.slice(far.indexOf(`/junior/rev/${id}`));
+  const far = await (await get(env, '/work/history?before=9999999', 'resident')).text();
+  const row = far.slice(far.indexOf(`/work/rev/${id}`));
   assert.match(row.slice(0, row.indexOf('</li>')), /· current/);
 });
 
 test('a version opened from an older history page links back to that page', async () => {
   const env = testEnv();
   const id = setBody(env, '# A\n\nZZTEXT\n');
-  const list = await (await get(env, `/junior/history?before=${id + 1}`, 'resident')).text();
-  assert.ok(list.includes(`/junior/rev/${id}?before=${id + 1}`));
-  const page = await (await get(env, `/junior/rev/${id}?before=${id + 1}`, 'resident')).text();
-  assert.ok(page.includes(`href="/junior/history?before=${id + 1}"`));
-  const plain = await (await get(env, `/junior/rev/${id}`, 'resident')).text();
-  assert.ok(plain.includes('href="/junior/history"'));
+  const list = await (await get(env, `/work/history?before=${id + 1}`, 'resident')).text();
+  assert.ok(list.includes(`/work/rev/${id}?before=${id + 1}`));
+  const page = await (await get(env, `/work/rev/${id}?before=${id + 1}`, 'resident')).text();
+  assert.ok(page.includes(`href="/work/history?before=${id + 1}"`));
+  const plain = await (await get(env, `/work/rev/${id}`, 'resident')).text();
+  assert.ok(plain.includes('href="/work/history"'));
 });
 
 // --- Failed saves say nothing was saved -----------------------------------------------------------------------------
 
 test('a Save while the sign-in check is down: says nothing was saved, links back, no Sign in in the bar', async () => {
   const env = testEnv({ ID: { async sessionAndCookie() { throw new Error('down'); } } });
-  const res = await post(env, '/junior/edit?section=2', 'resident', { body: 'x', section: '2', base_rev: '1', action: 'save' });
+  const res = await post(env, '/work/edit?section=2', 'senior', { body: 'x', section: '2', base_rev: '1', action: 'save' });
   assert.equal(res.status, 503);
   const html = await res.text();
   assert.ok(html.includes('Nothing was saved. Your text is kept in this tab'));
-  assert.ok(html.includes('href="/junior/edit?section=2"'));
+  assert.ok(html.includes('href="/work/edit?section=2"'));
   assert.ok(!/>Sign in</.test(html), 'no Sign in link for someone who may be signed in');
   // A GET while down: no note about saving.
-  const g = await (await get(env, '/junior', 'resident')).text();
+  const g = await (await get(env, '/work', 'resident')).text();
   assert.ok(!g.includes('Nothing was saved'));
 });
 
 test('a Save that is too long for the form or refused for a signed-out member says nothing was saved', async () => {
   const env = testEnv();
-  const big = await handle(req('/junior/edit', { identity: 'resident', method: 'POST', form: { body: 'x'.repeat(310_000), action: 'save' } }), env);
+  const big = await handle(req('/work/edit', { identity: 'senior', method: 'POST', form: { body: 'x'.repeat(310_000), action: 'save' } }), env);
   assert.equal(big.status, 413);
   assert.ok((await big.text()).includes('Nothing was saved'));
-  const out = await post(env, '/junior/edit', 'signedout', { body: 'x', action: 'save' });
+  const out = await post(env, '/work/edit', 'signedout', { body: 'x', action: 'save' });
   assert.ok((await out.text()).includes('Nothing was saved'));
 });
 
@@ -132,7 +132,7 @@ test('a server error on a Save says nothing was saved', async () => {
   const orig = env.DB.prepare.bind(env.DB);
   env.DB.prepare = (sql) => { if (/^INSERT/i.test(sql)) throw new Error('boom'); return orig(sql); };
   const base = currentBody(env).id;
-  const res = await post(env, '/junior/edit', 'resident', { body: '# New\n\nZZ\n', base_rev: String(base), action: 'save' });
+  const res = await post(env, '/work/edit', 'senior', { body: '# New\n\nZZ\n', base_rev: String(base), action: 'save' });
   assert.equal(res.status, 500);
   const html = await res.text();
   assert.ok(html.includes('Nothing was saved'));
@@ -144,7 +144,7 @@ test('a server error on a Save says nothing was saved', async () => {
 test('an unexpected answer from the sign-in service is a failed check, not "signed out"', async () => {
   for (const odd of ['abc', {}, { who: 'x' }, { who: null, setCookie: 5 }, null]) {
     const env = testEnv({ ID: { async sessionAndCookie() { return odd; } } });
-    const locked = await get(env, '/junior', 'resident');
+    const locked = await get(env, '/work', 'resident');
     assert.equal(locked.status, 503, JSON.stringify(odd));
     const open = await get(env, '/leave-and-call', 'resident');
     assert.equal(open.status, 503);
@@ -155,7 +155,7 @@ test('an unexpected answer from the sign-in service is a failed check, not "sign
 test('a renewed cookie that Headers refuses is skipped, not thrown', async () => {
   assert.doesNotThrow(() => headers({ cookies: ['a=b\nc'] }));
   const env = testEnv({ ID: { async sessionAndCookie() { return { who: { id: 1, name: 'Zed', level: 'resident', rank: 1, admin: false }, setCookie: 'a=b\nc' }; } } });
-  const res = await get(env, '/junior', 'resident');
+  const res = await get(env, '/work', 'resident');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Set-Cookie'), null);
 });

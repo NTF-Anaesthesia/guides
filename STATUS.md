@@ -1,6 +1,9 @@
 # guides: status
 
 ## Now
+- 29 Dec 2026: guide renames and edit levels prepared (migration 0009, not yet applied): `/new-mo` is now `/start`,
+  `/junior` is now `/work`, new titles and summaries, and senior residents and above edit the trainee guides. Apply the
+  migration before the code is merged and deployed; then run `tools/live-check.mjs`.
 - 11 Dec 2026: the directory marks only the guides the signed-in viewer cannot open with a lock icon.
 - 11 Dec 2026: sign-in first. Signed out, the whole site is one sign-in view; `/baby-mo` retired (members go to
   `/new-mo`); the home page links the public handbook.

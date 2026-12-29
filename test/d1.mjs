@@ -13,16 +13,21 @@ class Stmt {
   }
 }
 
-/** A database with the real migrations applied. */
-export function migratedDb() {
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+
+export const migrationFiles = () => readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort();
+
+export function applyMigration(db, f) {
+  // D1 applies each migration file inside one transaction (PRAGMA defer_foreign_keys needs one).
+  db.exec('BEGIN');
+  db.exec(readFileSync(new URL(f, MIGRATIONS), 'utf8'));
+  db.exec('COMMIT');
+}
+
+/** A database with the real migrations applied (all, or only those numbered up to `upTo`). */
+export function migratedDb(upTo = Infinity) {
   const db = new DatabaseSync(':memory:');
-  const dir = new URL('../migrations/', import.meta.url);
-  for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
-    // D1 applies each migration file inside one transaction (PRAGMA defer_foreign_keys needs one).
-    db.exec('BEGIN');
-    db.exec(readFileSync(new URL(f, dir), 'utf8'));
-    db.exec('COMMIT');
-  }
+  for (const f of migrationFiles().filter((n) => parseInt(n, 10) <= upTo)) applyMigration(db, f);
   return db;
 }
 

@@ -16,7 +16,7 @@ test('Settings opens from the bar as a screen (core\'s About rows), and Back ret
   await expect(top(page).locator('.ui-settings')).toContainText('About this app');
   await expect(top(page).locator('.ui-settings'), 'installable, never prompted: no install button').not.toContainText('Install');
   await expect(page).toHaveTitle('Settings · NTF guides');
-  await expect(page.locator('#bar-back')).toHaveText('Leave and call requests');
+  await expect(page.locator('#bar-back')).toHaveText('Leave & Call Requests');
   expect(await same(page), 'same document').toBe(true);
   await barBack(page);
   await expect(page).toHaveURL(/\/leave-and-call$/);
@@ -33,7 +33,7 @@ test('Settings loaded cold (a reload, a shared link) is filled in too, and Back 
   await expect(top(page).locator('.ui-settings')).toHaveCount(1);
   await barBack(page);
   await expect(page).toHaveURL(/\/$/);
-  await expect(top(page)).toContainText('Leave and call requests');
+  await expect(top(page)).toContainText('Leave & Call Requests');
 });
 
 // The service worker answers the version; a deploy (a new sw.js) is found by "Check for updates", takes over, and the
@@ -184,11 +184,11 @@ test('a conflict is drawn in place with his text kept; Back from it returns to t
 test('every screen, loaded whole and as a part, under the real headers: zero CSP violations', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/leave-and-call/history');
-  const signedOut = ['/', '/leave-and-call', '/junior', '/changes', '/leave-and-call/history', '/settings', '/no-such-page', '/leave-and-call/edit'];
+  const signedOut = ['/', '/leave-and-call', '/work', '/changes', '/leave-and-call/history', '/settings', '/no-such-page', '/leave-and-call/edit'];
   await signIn(page);
   await page.goto('/leave-and-call/history');
   const rev = await page.locator('#main a[href*="/rev/"]').first().getAttribute('href');
-  const signedIn = ['/', '/leave-and-call', '/junior', '/ac', '/changes', '/settings', '/leave-and-call/history', rev,
+  const signedIn = ['/', '/leave-and-call', '/work', '/ac', '/changes', '/settings', '/leave-and-call/history', rev,
     `${rev}/restore`, '/ac/edit', '/ac/edit?section=1', '/no-such-page'];
   const seen = [];
   for (const url of signedIn) {

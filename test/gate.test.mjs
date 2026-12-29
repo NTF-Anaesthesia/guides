@@ -10,9 +10,9 @@ const returnOf = (html) => new URL(html.match(/id="signin" href="([^"]+)"/)[1].r
 test('signed out: deep links get one view whose button comes back to the address asked for', async () => {
   const env = testEnv();
   const markers = plantMarkers(env);
-  const [rev] = revisionsOf(env).junior;
+  const [rev] = revisionsOf(env).work;
   const titles = pagesOf(env).filter((p) => p.slug !== 'home').map((p) => p.title);
-  for (const path of ['/leave-and-call', '/junior/edit?section=2', '/junior/history?before=7', `/junior/rev/${rev}`, `/junior/rev/${rev}/restore`, '/changes', '/settings', '/baby-mo', '/guides']) {
+  for (const path of ['/leave-and-call', '/work/edit?section=2', '/work/history?before=7', `/work/rev/${rev}`, `/work/rev/${rev}/restore`, '/changes', '/settings', '/baby-mo', '/guides']) {
     const res = await handle(req(path), env);
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get('Cache-Control'), PRIVATE, path);
@@ -37,20 +37,20 @@ test('signed out: parts are an empty 401, and a cookie that is no longer a sessi
   assert.ok((await stale.text()).includes('id="signin"'));
 });
 
-test('signed in at any level, added or not: Leave and call reads; editing it stays with consultants', async () => {
+test('signed in at any level, added or not: Leave & Call Requests reads; editing it starts at senior resident', async () => {
   const env = testEnv();
   for (const identity of ['none', 'mopex', 'resident', 'senior', 'consultant', 'admin']) {
     const res = await handle(req('/leave-and-call', { identity }), env);
     assert.equal(res.status, 200, identity);
     const edit = await handle(req('/leave-and-call/edit', { identity }), env);
-    assert.equal(edit.status, ['consultant', 'admin'].includes(identity) ? 200 : 403, identity);
+    assert.equal(edit.status, ['senior', 'consultant', 'admin'].includes(identity) ? 200 : 403, identity);
   }
 });
 
-test('Baby MO is retired: members go to New MO onboarding, others home; nothing is deleted or listed', async () => {
+test('Baby MO is retired: members go to Starting at NTFGH, others home; nothing is deleted or listed', async () => {
   const env = testEnv();
   const before = revisionsOf(env)['baby-mo'];
-  for (const [identity, to] of [['resident', '/new-mo'], ['admin', '/new-mo'], ['none', '/']]) {
+  for (const [identity, to] of [['resident', '/start'], ['admin', '/start'], ['none', '/']]) {
     for (const path of ['/baby-mo', '/baby-mo/history', '/baby-mo/edit']) {
       const res = await handle(req(path, { identity }), env);
       assert.equal(res.status, 302, path);

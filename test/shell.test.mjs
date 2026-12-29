@@ -95,7 +95,7 @@ test('a part of an open page: the screen\'s HTML with its title, private like th
   assert.equal(res.status, 200);
   const title = decodeURIComponent(res.headers.get('Wiki-Title'));
   assert.ok(title.length > 0);
-  assert.ok((await res.text()).includes(title));
+  assert.ok((await res.text()).includes(title.replaceAll('&', '&amp;')));
   assert.match(res.headers.get('Content-Security-Policy'), /script-src 'self' https:\/\/core\.anawj\.com;/);
   const home = await handle(req(PART, { identity: 'none' }), env);
   assert.equal(home.status, 200);
@@ -137,7 +137,7 @@ test('a restore sent as a part lands with Wiki-Go', async () => {
 
 test('the sign-in check down: a part is drawn (503, its message), never a 401', async () => {
   const env = testEnv({ ID: { sessionAndCookie: async () => { throw new Error('down'); } } });
-  const res = await handle(req(`${PART}/junior`, { identity: 'resident' }), env);
+  const res = await handle(req(`${PART}/work`, { identity: 'resident' }), env);
   assert.equal(res.status, 503);
   assert.match(await res.text(), /did not answer/);
 });
